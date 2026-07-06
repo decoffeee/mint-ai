@@ -1,0 +1,53 @@
+{
+  "name": "vAgent_v2",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "tsx -r tsconfig-paths/register src/apps/api/index.ts",
+    "dev-api": "tsx -r src/apps/api/index.ts",
+    "dev-worker": "tsx -r src/apps/worker/index.ts",
+    "test": "vitest run",
+    "redis-start": "brew services start redis",
+    "redis-stop": "brew services stop redis"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.10.0",
+  "pnpm": {
+    "overrides": {
+      "ioredis": "^5.11.0"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "@types/pino": "^7.0.5",
+    "@types/pino-pretty": "^5.0.0",
+    "dotenv": "^17.2.1",
+    "eslint": "^9.33.0",
+    "pino-pretty": "^13.1.1",
+    "prettier": "^3.6.2",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "tsconfig-paths": "^4.2.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "@langchain/anthropic": "0.3.34",
+    "@langchain/core": "^0.3.72",
+    "@langchain/deepseek": "^0.1.0",
+    "@langchain/openai": "0.3.17",
+    "bullmq": "^5.58.0",
+    "fastify": "^5.5.0",
+    "fastify-plugin": "^5.0.1",
+    "ioredis": "^5.7.0",
+    "pino": "^9.9.0",
+    "redis-server": "^1.2.2",
+    "tiktoken": "^1.0.22",
+    "undici": "^7.14.0",
+    "zod": "^4.0.17"
+  }
+}
