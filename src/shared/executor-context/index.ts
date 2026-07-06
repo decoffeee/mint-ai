@@ -16,6 +16,12 @@ export {
   isRetryableError,
   getDefaultRetryDelay,
   toExecutorError,
+  shouldRetry,
+  validationError,
+  configError,
+  providerError,
+  toolError,
+  timeoutError,
 } from "./executor-error.type";
 
 export {

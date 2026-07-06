@@ -100,6 +100,70 @@ export function createExecutorError(
 }
 
 /**
+ * Should this error be retried by the queue?
+ *
+ * The single source of truth for retry disposition. An error is retried unless
+ * it explicitly opts out with `retryable: false`. Errors with `retryable`
+ * undefined are treated as retryable (fail-open on the safe side of "try again"),
+ * matching the V2 spec's error taxonomy.
+ */
+export function shouldRetry(error: Pick<ExecutorError, "retryable">): boolean {
+  return error.retryable !== false;
+}
+
+/**
+ * Explicit error constructors — use these so `retryable` can never be forgotten.
+ * Each pins the retry disposition for its class of failure; callers may still
+ * override via `opts.retryable` for edge cases (e.g. a 4xx tool response).
+ */
+type ErrorConstructorOpts = {
+  nodeId?: string;
+  cause?: any;
+  context?: Record<string, any>;
+  retryable?: boolean;
+};
+
+/** Input/output validation failed — never retryable. */
+export function validationError(message: string, opts?: ErrorConstructorOpts) {
+  return createExecutorError("INVALID_INPUT", message, {
+    retryable: false,
+    ...opts,
+  });
+}
+
+/** Invalid executor/node configuration — never retryable. */
+export function configError(message: string, opts?: ErrorConstructorOpts) {
+  return createExecutorError("CONFIG_ERROR", message, {
+    retryable: false,
+    ...opts,
+  });
+}
+
+/** Model/LLM provider failure — retryable (provider may recover). */
+export function providerError(message: string, opts?: ErrorConstructorOpts) {
+  return createExecutorError("LLM_ERROR", message, {
+    retryable: true,
+    ...opts,
+  });
+}
+
+/** Tool invocation failure — retryable by default; pass retryable:false for 4xx-class. */
+export function toolError(message: string, opts?: ErrorConstructorOpts) {
+  return createExecutorError("TOOL_ERROR", message, {
+    retryable: true,
+    ...opts,
+  });
+}
+
+/** Execution exceeded a time limit — retryable. */
+export function timeoutError(message: string, opts?: ErrorConstructorOpts) {
+  return createExecutorError("TIMEOUT", message, {
+    retryable: true,
+    ...opts,
+  });
+}
+
+/**
  * Determine if error is retryable
  */
 export function isRetryableError(code: ExecutorErrorCode): boolean {

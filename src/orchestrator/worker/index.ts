@@ -6,7 +6,11 @@ import { getWorkflow } from "@/workflows";
 import { advanceWorkflow } from "@/orchestrator/runner";
 import { eventBus } from "@/shared/events/eventBus";
 import { executorRegistry } from "@/executors";
-import { createExecutorContext } from "@/shared/executor-context";
+import {
+  createExecutorContext,
+  toExecutorError,
+} from "@/shared/executor-context";
+import { decideFailure } from "@/orchestrator/worker/failure";
 import { isErr } from "@/shared/result";
 import {
   detectExecutorPattern,
@@ -247,6 +251,34 @@ const nodesWorker = new Worker(
 
     eventBus.emitEvent({ runId, type: "node.started", data: { nodeId } });
 
+    // Central failure disposition: emit node.failed (+ run.failed when terminal)
+    // and log. It never throws — instead it records a pending retry, which is
+    // thrown once after the try/catch. This keeps a retryable failure from being
+    // handled twice (throw inside try → caught → handled again). Non-retryable
+    // errors leave `retryError` null so BullMQ does NOT retry (Ticket 1.1).
+    let retryError: unknown = null;
+    const disposeFailure = (rawError: unknown): void => {
+      const error = toExecutorError(rawError, nodeId);
+      const decision = decideFailure(error, {
+        nodeId,
+        attemptsMade: job.attemptsMade ?? 0,
+        maxAttempts: job.opts?.attempts ?? 1,
+      });
+
+      logger.error(
+        { event: "node.failed", runId, workflowId, sessionId, nodeId, kind, error },
+        decision.retry
+          ? "Node execution failed (will retry)"
+          : "Node execution failed (terminal)",
+      );
+
+      for (const ev of decision.events) {
+        eventBus.emitEvent({ runId, type: ev.type, data: ev.data });
+      }
+
+      if (decision.retry) retryError = error;
+    };
+
     try {
       // Create ExecutorContext with all dependencies
       const ctx = await createExecutorContext({
@@ -277,64 +309,44 @@ const nodesWorker = new Worker(
 
       // Handle Result type - check if error or success
       if (isErr(result)) {
-        logger.error(
+        disposeFailure(result.error);
+      } else {
+        const nodeResult = result.value;
+
+        eventBus.emitEvent({
+          runId,
+          type: "node.finished",
+          data: { nodeId, result: nodeResult },
+        });
+
+        logger.info(
           {
-            event: "node.failed",
+            event: "node.completed",
             runId,
             workflowId,
             sessionId,
             nodeId,
             kind,
-            error: result.error,
           },
-          "Node execution failed with error result",
+          "Node execution completed",
         );
-        throw result.error; // let BullMQ retry
+
+        await advanceWorkflow({
+          runId,
+          workflowId,
+          sessionId,
+          nodeId,
+          output: nodeResult,
+          input: { ...input, sessionId },
+        });
       }
-
-      const nodeResult = result.value;
-
-      eventBus.emitEvent({
-        runId,
-        type: "node.finished",
-        data: { nodeId, result: nodeResult },
-      });
-
-      logger.info(
-        {
-          event: "node.completed",
-          runId,
-          workflowId,
-          sessionId,
-          nodeId,
-          kind,
-        },
-        "Node execution completed",
-      );
-
-      await advanceWorkflow({
-        runId,
-        workflowId,
-        sessionId,
-        nodeId,
-        output: nodeResult,
-        input: { ...input, sessionId },
-      });
     } catch (err) {
-      logger.error(
-        {
-          event: "node.failed",
-          runId,
-          workflowId,
-          sessionId,
-          nodeId,
-          kind,
-          err,
-        },
-        "Node execution failed",
-      );
-      throw err; // let BullMQ retry
+      disposeFailure(err);
     }
+
+    // Re-throw outside the try so a retryable failure is dispatched to BullMQ
+    // exactly once (never re-caught by the block above).
+    if (retryError) throw retryError;
   },
   {
     connection,
