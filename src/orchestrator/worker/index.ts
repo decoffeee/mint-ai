@@ -12,19 +12,14 @@ import {
 } from "@/shared/executor-context";
 import { decideFailure } from "@/orchestrator/worker/failure";
 import { isErr } from "@/shared/result";
-import {
-  detectExecutorPattern,
-  normalizeExecutorOutput,
-  adaptOldExecutorToNew,
-  type ExecutorPattern,
-} from "@/shared/executor-pattern";
+import type { Executor } from "@/shared/executor-context";
 
 import "dotenv/config";
 
 const connection = getRedisClient();
 
 // ? Helper: resolve executor function from hierarchical registry
-function resolveExecutor(kind: string) {
+function resolveExecutor(kind: string): Executor | undefined {
   logger.info(
     {
       event: "executor.resolve",
@@ -44,79 +39,6 @@ function resolveExecutor(kind: string) {
   return typeof current === "function" ? current : undefined;
 }
 
-// ? Helper: Execute with pattern detection and adaptation
-async function executeWithPatternDetection(
-  executor: any,
-  input: any,
-  ctx: any,
-  kind: string,
-  config?: any,
-) {
-  // 1. Detect the executor pattern
-  const pattern = detectExecutorPattern(executor);
-
-  logger.debug(
-    {
-      event: "executor.pattern.detected",
-      kind,
-      pattern,
-    },
-    `Executor pattern detected: ${pattern}`,
-  );
-
-  // 2. Adapt old executors to new pattern
-  let executableFunc = executor;
-  if (pattern === "old") {
-    logger.info(
-      {
-        event: "executor.adaptation",
-        kind,
-        from: "old",
-        to: "new",
-      },
-      "Adapting old-pattern executor to new pattern",
-    );
-    executableFunc = adaptOldExecutorToNew(executor);
-  }
-
-  // 3. Execute with proper parameter passing
-  let output: any;
-  try {
-    if (pattern === "new" || pattern === "unknown") {
-      // New pattern or unknown: pass ExecutorContext
-      output = await executableFunc(input, ctx, config);
-    } else {
-      // Old pattern (already adapted): pass input only (after adaptation)
-      output = await executableFunc(input, ctx, config);
-    }
-  } catch (error) {
-    logger.error(
-      {
-        event: "executor.execution.error",
-        kind,
-        pattern,
-        error,
-      },
-      "Executor execution threw error",
-    );
-    throw error;
-  }
-
-  // 4. Normalize output to Result type
-  const normalized = await normalizeExecutorOutput(output, pattern);
-
-  logger.debug(
-    {
-      event: "executor.result.normalized",
-      kind,
-      pattern,
-      isError: normalized.isErr?.(),
-    },
-    `Executor result normalized to Result type`,
-  );
-
-  return normalized;
-}
 
 // ? Helper: Create models registry for executors
 function createModelsRegistry() {
@@ -297,15 +219,8 @@ const nodesWorker = new Worker(
         },
       });
 
-      // Execute with pattern detection and adaptation
-      // This handles both old and new executor patterns seamlessly
-      const result = await executeWithPatternDetection(
-        executor,
-        input,
-        ctx,
-        kind,
-        config,
-      );
+      // Every executor is the same shape: (input, ctx, config?) => Result.
+      const result = await executor(input, ctx, config);
 
       // Handle Result type - check if error or success
       if (isErr(result)) {

@@ -14,9 +14,16 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     // Default local Redis for integration tests; override by exporting the
     // real value before running. Pure unit tests must not depend on this.
+    // Dummy provider keys let modules that eagerly construct LangChain chat
+    // models (src/executors/tools/chatModels) be imported without real keys —
+    // tests never make network calls. (The eager construction is itself a
+    // fragility slated for the Phase 2/3 chatModels factory.)
     env: {
       VAGENT_REDIS_URL:
         process.env.VAGENT_REDIS_URL ?? "redis://localhost:6379",
+      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? "test-deepseek-key",
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? "test-openai-key",
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "test-anthropic-key",
     },
   },
 });
