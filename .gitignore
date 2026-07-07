@@ -22,3 +22,4 @@ pnpm-debug.log*
 .idea/
 .vscode/
 *.swp
+.claude/scheduled_tasks.lock
