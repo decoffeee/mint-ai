@@ -3,7 +3,6 @@ import {
   createExecutorError,
 } from "@/shared/executor-context";
 import { Result, ok, err } from "@/shared/result";
-import { getSessionSummary } from "@/shared/memory/sessionSummary";
 import {
   schemaNodeRouterInput,
   PropNodeRouterInput,
@@ -58,7 +57,7 @@ export const nodeRouter = async (
   }
 
   const { sessionId } = parseResult.data;
-  const summary = sessionId ? await getSessionSummary(sessionId) : null;
+  const summary = sessionId ? await ctx.memory.getSessionSummary(sessionId) : null;
 
   ctx.logger.debug(
     { event: "router.evaluating", nodeId: ctx.nodeId, sessionId, summary },

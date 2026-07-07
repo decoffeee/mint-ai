@@ -13,6 +13,7 @@ import {
   MetricsCollector,
   RuntimeConfig,
   MemoryStore,
+  ToolService,
 } from "./executor-context.type";
 import { logger as defaultLogger } from "@/shared/logging";
 import { getRedisClient } from "@/shared/redis/redis";
@@ -30,6 +31,7 @@ interface CreateContextOptions {
   metrics: MetricsCollector;
   config: RuntimeConfig;
   memory: MemoryStore;
+  tools: ToolService;
   isCancelled?: () => Promise<boolean>;
   emitEvent?: (eventType: string, data: any) => Promise<void>;
 }
@@ -51,6 +53,7 @@ export async function createExecutorContext(
     metrics,
     config,
     memory,
+    tools,
     isCancelled = async () => {
       // Default: check if run was marked as cancelled in Redis
       const key = `run:${runId}:cancelled`;
@@ -80,6 +83,7 @@ export async function createExecutorContext(
     metrics,
     config,
     memory,
+    tools,
     isCancelled,
     emitEvent,
   };
@@ -144,6 +148,7 @@ export function createMockExecutorContext(
       nodeEnv: "development" as const,
     },
     memory: mockMemory,
+    tools: { resolve: () => undefined },
     isCancelled: async () => false,
     emitEvent: async () => {},
   };

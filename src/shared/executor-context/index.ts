@@ -5,6 +5,8 @@ export type {
   MetricsCollector,
   RuntimeConfig,
   MemoryStore,
+  ToolService,
+  ToolHandler,
   ExecutorFn,
   Result,
 } from "./executor-context.type";

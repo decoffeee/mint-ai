@@ -1,8 +1,9 @@
 import {
   ExecutorContext,
+  ToolHandler,
   createExecutorError,
 } from "@/shared/executor-context";
-import { Result, ok, err } from "@/shared/result";
+import { Result, ok, err, isOk } from "@/shared/result";
 import {
   schemaNodeAIReasoningInput,
   schemaNodeAIReasoningOutput,
@@ -11,9 +12,6 @@ import {
 } from "./reasoning.type";
 
 import { parseJsoc } from "@/shared/helpers/parseJSOC";
-import { getLastMessages, pushMessage } from "@/shared/memory/sessionStore";
-import { memoryConfig } from "@/shared/memory/config";
-import { executorRegistry } from "@/executors";
 import { lcToText } from "@/shared/helpers/lcToText";
 import { DynamicStructuredTool, DynamicTool } from "@langchain/core/tools";
 import {
@@ -24,10 +22,16 @@ import {
   BaseMessage,
 } from "@langchain/core/messages";
 import { zodSchemaRebuilder } from "@/shared/helpers/zodSchemaRebuilder";
-import {
-  getSessionSummary,
-  setSessionSummary,
-} from "@/shared/memory/sessionSummary";
+
+/** Unwrap a tool handler's Result into a string for a ToolMessage. */
+function toolResultToString(res: any, toolName: string): string {
+  if (res && typeof res.isOk === "function") {
+    return isOk(res)
+      ? String(res.value)
+      : `Tool ${toolName} failed: ${res.error?.message ?? "error"}`;
+  }
+  return String(res);
+}
 
 /** ─────────────────────────────────────────────────────────────────────────────
  * Helpers
@@ -101,14 +105,6 @@ function synthesizeJsocFromText(
   };
 }
 
-/** Merge summaries (flat, last-write-wins) */
-function mergeSummaries(
-  prev: Record<string, string> | undefined | null,
-  next: Record<string, string> | undefined | null,
-): Record<string, string> {
-  return { ...(prev ?? {}), ...(next ?? {}) };
-}
-
 /** ─────────────────────────────────────────────────────────────────────────────
  * Node: agents.reasoning
  * ────────────────────────────────────────────────────────────────────────────*/
@@ -127,7 +123,7 @@ export const nodeAIReasoning = async (
   input: unknown,
   ctx: ExecutorContext,
   config?: {
-    chatModel: keyof typeof executorRegistry.tools.chatModels;
+    chatModel: string;
     systemPrompt?: string;
     temperature?: number;
     dependencies?: string[];
@@ -175,8 +171,8 @@ export const nodeAIReasoning = async (
       "Executing nodeAIReasoning",
     );
 
-    // 2. Resolve LLM model
-    const model = executorRegistry.tools.chatModels[config?.chatModel as any];
+    // 2. Resolve LLM model (via the injected models service)
+    const model: any = ctx.models.getModel(config?.chatModel ?? "");
     if (!model) {
       return err(
         createExecutorError(
@@ -190,10 +186,13 @@ export const nodeAIReasoning = async (
       );
     }
 
-    // 3. Persist user message on entry
+    // 3. Persist user message on entry (via the injected memory service)
     if (sessionId) {
       try {
-        await pushMessage(sessionId, { role: "user", content: parsed.message });
+        await ctx.memory.addSessionMessage(sessionId, {
+          role: "user",
+          content: parsed.message,
+        });
       } catch (e) {
         ctx.logger.warn(
           { error: e, sessionId, nodeId: ctx.nodeId },
@@ -204,9 +203,11 @@ export const nodeAIReasoning = async (
 
     // 4. Load session context (bounded by the process-wide memory limit)
     const rawHistory = sessionId
-      ? await getLastMessages(sessionId, memoryConfig.maxMessages)
+      ? await ctx.memory.getSessionMessages(sessionId)
       : [];
-    const latestSummary = sessionId ? await getSessionSummary(sessionId) : null;
+    const latestSummary = sessionId
+      ? await ctx.memory.getSessionSummary(sessionId)
+      : null;
 
     // Filter out legacy summary/recap lines from history and order oldest → newest
     const filtered = rawHistory.filter(
@@ -257,15 +258,24 @@ export const nodeAIReasoning = async (
         : []),
     ];
 
-    // 7. Hydrate tools for LLM
-    const handlerRegistry: Record<string, Function> = {};
+    // 7. Hydrate tools for LLM. Resolve each configured tool to its handler via
+    //    the injected tool service (by name, then by type e.g. "apicall").
+    const handlerRegistry: Record<string, ToolHandler | undefined> = {};
     const toolConfigMap: Record<string, any> = {};
     (config?.tools ?? []).forEach((t) => {
-      const handler =
-        executorRegistry.tools[t.name] || executorRegistry.tools[t.type];
-      if (handler) handlerRegistry[t.name] = handler;
+      handlerRegistry[t.name] =
+        ctx.tools.resolve(t.name) ?? ctx.tools.resolve(t.type);
       toolConfigMap[t.name] = t.config || {};
     });
+
+    // Invoke a tool handler with the correct (input, ctx, config) signature and
+    // unwrap its Result to a string.
+    const runTool = async (name: string, input: unknown): Promise<string> => {
+      const handler = handlerRegistry[name];
+      if (!handler) return `Tool ${name} not found`;
+      const res = await handler(input, ctx, toolConfigMap[name]);
+      return toolResultToString(res, name);
+    };
 
     const hydratedTools =
       config?.tools?.map((t: any) =>
@@ -274,14 +284,12 @@ export const nodeAIReasoning = async (
               name: t.name,
               description: t.description || "",
               schema: zodSchemaRebuilder(t.config.schema),
-              func: async (input: any) =>
-                handlerRegistry[t.name]?.(input, toolConfigMap[t.name]),
+              func: async (input: any) => runTool(t.name, input),
             })
           : new DynamicTool({
               name: t.name,
               description: t.description || "",
-              func: async (input: string) =>
-                handlerRegistry[t.name]?.(input, toolConfigMap[t.name]),
+              func: async (input: string) => runTool(t.name, input),
             }),
       ) ?? [];
 
@@ -312,24 +320,23 @@ export const nodeAIReasoning = async (
     let maxToolLoops = config?.tools?.length
       ? (ctx.config.maxToolLoops ?? 3)
       : 0;
-    while (result.additional_kwargs?.tool_calls && maxToolLoops-- > 0) {
+    // LangChain normalizes tool calls onto result.tool_calls ({ name, args, id })
+    // across DeepSeek / OpenAI / Anthropic — not the OpenAI-only wire format.
+    while (result.tool_calls?.length && maxToolLoops-- > 0) {
       // Add the AI message with tool_calls to messages first
       messages.push(result);
 
-      for (const call of result.additional_kwargs.tool_calls) {
-        const toolName = call.function.name;
-        const args = JSON.parse(call.function.arguments);
-        let toolResult: any;
+      for (const call of result.tool_calls) {
+        const toolName = call.name;
+        const args = call.args; // already an object
+        let toolResult: string;
         try {
-          toolResult = await handlerRegistry[toolName](
-            args,
-            toolConfigMap[toolName],
-          );
+          toolResult = await runTool(toolName, args);
           ctx.logger.debug(
             {
               toolName,
               nodeId: ctx.nodeId,
-              resultPreview: String(toolResult).slice(0, 100),
+              resultPreview: toolResult.slice(0, 100),
             },
             "Tool executed successfully",
           );
@@ -342,7 +349,7 @@ export const nodeAIReasoning = async (
         }
         messages.push(
           new ToolMessage({
-            content: String(toolResult),
+            content: toolResult,
             tool_call_id: call.id,
           }),
         );
@@ -372,12 +379,14 @@ export const nodeAIReasoning = async (
       jsocSummary = fb.summary;
     }
 
-    // 10. Persist assistant message and summary
+    // 10. Persist assistant message and merge the summary (via memory service)
     if (sessionId) {
       try {
-        await pushMessage(sessionId, { role: "assistant", content: replyText });
-        const merged = mergeSummaries(latestSummary, jsocSummary);
-        await setSessionSummary(sessionId, merged);
+        await ctx.memory.addSessionMessage(sessionId, {
+          role: "assistant",
+          content: replyText,
+        });
+        await ctx.memory.updateSessionSummary(sessionId, jsocSummary);
       } catch (e) {
         ctx.logger.warn(
           { error: e, sessionId, nodeId: ctx.nodeId },

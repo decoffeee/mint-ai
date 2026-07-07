@@ -12,8 +12,9 @@ import {
 } from "@/shared/executor-context";
 import { decideFailure } from "@/orchestrator/worker/failure";
 import { isErr } from "@/shared/result";
-import type { Executor } from "@/shared/executor-context";
+import type { Executor, RuntimeConfig } from "@/shared/executor-context";
 import { envVar } from "@/shared/env";
+import { createServices } from "@/orchestrator/services";
 
 import "dotenv/config";
 
@@ -41,64 +42,19 @@ function resolveExecutor(kind: string): Executor | undefined {
 }
 
 
-// ? Helper: Create models registry for executors
-function createModelsRegistry() {
-  return {
-    getModel: (modelId: string) => null,
-    listModels: () => [],
-  };
-}
-
-// ? Helper: Create metrics collector
-function createMetricsCollector() {
-  return {
-    recordExecutorSuccess: (
-      nodeId: string,
-      durationMs: number,
-      metadata?: any,
-    ) => {},
-    recordExecutorError: (
-      nodeId: string,
-      errorCode: string,
-      durationMs: number,
-      metadata?: any,
-    ) => {},
-    recordTokens: (runId: string, tokens: any) => {},
-    getRunTokenCount: async (runId: string) => 0,
-    recordToolCall: (
-      toolName: string,
-      durationMs: number,
-      success: boolean,
-      metadata?: any,
-    ) => {},
-    getQueueDepth: async (queueName: string) => 0,
-  };
-}
+// Real service layer (models / memory / metrics / tools), built once.
+const services = createServices();
 
 // ? Helper: Create runtime config
-function createRuntimeConfig() {
+function createRuntimeConfig(): RuntimeConfig {
   return {
     nodeEnv: (process.env.NODE_ENV ?? "development") as
       | "development"
       | "staging"
       | "production",
     maxTokensPerRun: Number(envVar("MAX_TOKENS_PER_RUN") ?? 4000),
-    maxToolIterations: Number(envVar("MAX_TOOL_ITERATIONS") ?? 3),
-    defaultTemperature: Number(envVar("DEFAULT_TEMPERATURE") ?? 0.7),
-  };
-}
-
-// ? Helper: Create memory store
-function createMemoryStore(redis: any) {
-  return {
-    getSessionMessages: async (sessionId: string) => [],
-    addSessionMessage: async (sessionId: string, message: any) => {},
-    getSessionSummary: async (sessionId: string) => null,
-    updateSessionSummary: async (
-      sessionId: string,
-      summary: Record<string, string>,
-    ) => {},
-    clearSession: async (sessionId: string) => {},
+    maxToolLoops: Number(envVar("MAX_TOOL_ITERATIONS") ?? 3),
+    defaultSystemPrompt: undefined,
   };
 }
 
@@ -211,10 +167,11 @@ const nodesWorker = new Worker(
         sessionId,
         redis: connection,
         logger,
-        models: createModelsRegistry(),
-        metrics: createMetricsCollector(),
+        models: services.models,
+        metrics: services.metrics,
         config: createRuntimeConfig(),
-        memory: createMemoryStore(connection),
+        memory: services.memory,
+        tools: services.tools,
         emitEvent: async (eventType: string, data: any) => {
           eventBus.emitEvent({ runId, type: eventType, data });
         },

@@ -66,6 +66,12 @@ export interface ExecutorContext {
   memory: MemoryStore;
 
   /**
+   * Tool resolver — maps a configured tool name/type to its handler.
+   * Executors must not reach into the executor registry directly.
+   */
+  tools: ToolService;
+
+  /**
    * Signal to check if run was cancelled
    */
   isCancelled: () => Promise<boolean>;
@@ -82,6 +88,24 @@ export interface ExecutorContext {
 export interface ChatModelsRegistry {
   getModel(modelId: string): ChatModel | null;
   listModels(): string[];
+}
+
+/**
+ * Tool handler — the executor shape for a tool (apicall, check, …).
+ * Returns a Result-like value; callers unwrap it. `any` return keeps this
+ * decoupled from the concrete Result type (avoids a type cycle).
+ */
+export type ToolHandler = (
+  input: unknown,
+  ctx: ExecutorContext,
+  config?: any,
+) => Promise<any>;
+
+/**
+ * Tool resolver service — looks up a tool handler by its configured name or type.
+ */
+export interface ToolService {
+  resolve(nameOrType: string): ToolHandler | undefined;
 }
 
 /**
