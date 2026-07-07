@@ -1,9 +1,12 @@
+import { z } from "zod";
 import {
   ExecutorContext,
   ToolHandler,
   createExecutorError,
+  validationError,
 } from "@/shared/executor-context";
 import { Result, ok, err, isOk } from "@/shared/result";
+import { extractStructured } from "@/shared/helpers/structuredOutput";
 import {
   schemaNodeAIReasoningInput,
   schemaNodeAIReasoningOutput,
@@ -90,19 +93,31 @@ function lastAssistantUtterance(
 }
 
 /** Fallback JSOC wrapper */
-function synthesizeJsocFromText(
-  text: string,
-  opts?: { phase?: string; intent?: string; extras?: Record<string, string> },
-) {
-  return {
-    v: "jsoc-1",
-    reply: (text ?? "").toString().trim(),
-    summary: {
-      phase: opts?.phase ?? "follow_up",
-      intent: opts?.intent ?? "general",
-      ...(opts?.extras ?? {}),
-    },
-  };
+/**
+ * JSOC — the default output schema for the reasoning node. One schema among
+ * many: a workflow can supply its own `outputSchema` descriptor instead.
+ */
+const jsocSchema = z.object({
+  v: z.literal("jsoc-1"),
+  reply: z.string(),
+  summary: z
+    .record(z.string(), z.string())
+    .refine((s) => typeof s.phase === "string" && typeof s.intent === "string", {
+      message: "summary must include string 'phase' and 'intent'",
+    }),
+});
+
+/** Resolve the output schema for this node: custom descriptor, else JSOC. */
+function resolveOutputSchema(config?: {
+  outputSchema?: Record<string, unknown>;
+}): { schema: z.ZodType<any>; custom: boolean } {
+  if (config?.outputSchema) {
+    return {
+      schema: zodSchemaRebuilder(config.outputSchema as any) as z.ZodType<any>,
+      custom: true,
+    };
+  }
+  return { schema: jsocSchema as z.ZodType<any>, custom: false };
 }
 
 /** ─────────────────────────────────────────────────────────────────────────────
@@ -127,6 +142,7 @@ export const nodeAIReasoning = async (
     systemPrompt?: string;
     temperature?: number;
     dependencies?: string[];
+    outputSchema?: Record<string, unknown>;
     tools?: {
       name: string;
       type: string;
@@ -360,24 +376,44 @@ export const nodeAIReasoning = async (
       });
     }
 
-    // 9. Parse LLM reply
-    let replyText: string;
-    let jsocSummary: Record<string, string>;
-    try {
-      const jsoc = parseJsoc((result as any)?.content ?? lcToText(result));
-      replyText = jsoc.reply;
-      jsocSummary = jsoc.summary;
-    } catch (parseErr) {
-      ctx.logger.debug(
-        { error: parseErr, nodeId: ctx.nodeId },
-        "JSOC parsing failed, using fallback",
+    // 9. Extract & validate structured output (schema-driven; JSOC by default).
+    //    Validate the content we already have; on failure, repair once by
+    //    re-invoking (without tools) with the validation error in-prompt; then
+    //    fail non-retryably.
+    const { schema: outSchema, custom } = resolveOutputSchema(config);
+    const initialContent = ((result as any)?.content ?? lcToText(result)) as string;
+    const extracted = await extractStructured<any>({
+      model,
+      messages,
+      schema: outSchema,
+      initialContent,
+      invokeOptions: { temperature: config?.temperature ?? 0.7 },
+      maxRepairs: 1,
+    });
+
+    if (!extracted.ok) {
+      ctx.logger.warn(
+        { nodeId: ctx.nodeId, error: extracted.error },
+        "Model output did not satisfy the output schema after repair",
       );
-      const fb = synthesizeJsocFromText(
-        (result as any)?.content ?? lcToText(result),
+      return err(
+        validationError(
+          `Model output did not satisfy the output schema after repair: ${extracted.error}`,
+          { nodeId: ctx.nodeId },
+        ),
       );
-      replyText = fb.reply;
-      jsocSummary = fb.summary;
     }
+
+    const validated = extracted.value;
+    const replyText: string = custom
+      ? typeof validated.reply === "string"
+        ? validated.reply
+        : JSON.stringify(validated)
+      : validated.reply;
+    const jsocSummary: Record<string, string> =
+      validated.summary && typeof validated.summary === "object"
+        ? validated.summary
+        : {};
 
     // 10. Persist assistant message and merge the summary (via memory service)
     if (sessionId) {
