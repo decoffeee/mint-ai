@@ -20,9 +20,9 @@ export async function routeRunsDeepseek(app: FastifyInstance) {
       const unsub = eventBus.subscribe(runId, (event) => {
         console.log(`[DEEPSEEK] Received event for ${runId}:`, event.type);
 
-        if (event.type === "run.finished") {
+        if (event.type === "run.completed") {
           console.log(
-            `[DEEPSEEK] Got run.finished for ${runId}, resolving with:`,
+            `[DEEPSEEK] Got run.completed for ${runId}, resolving with:`,
             event.data?.output,
           );
           clearTimeout(timeout);

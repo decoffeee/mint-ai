@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { runsQueue } from "@/orchestrator/queue";
 import { logger } from "@/shared/logging";
+import { createRun } from "@/shared/runState";
 import {
   routeRunsPostInputSchema,
   routeRunsPostOutputSchema,
@@ -17,11 +18,21 @@ export async function routeRunsPost(app: FastifyInstance) {
       // ✅ Generate a new runId
       const runId = randomUUID();
 
+      // Persist the run row (status=queued) BEFORE enqueueing, so GET
+      // /v1/runs/:id works immediately and a crash between here and the enqueue
+      // is healed by the reconciler (write-then-enqueue; decision doc §6).
+      await createRun({
+        runId,
+        workflowId: body.workflowId,
+        sessionId: body.sessionId,
+        input: (body.input ?? {}) as Record<string, unknown>,
+      });
+
       // ✅ Enqueue workflow run
       await runsQueue.add("start-run", {
         runId,
-        workflowId: body.workflowId, // 👈 FIX
-        sessionId: body.sessionId, // 👈 FIX
+        workflowId: body.workflowId,
+        sessionId: body.sessionId,
         input: body.input,
       });
 

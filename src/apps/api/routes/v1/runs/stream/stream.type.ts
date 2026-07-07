@@ -6,13 +6,17 @@ export const schemaRunEvent = z.object({
     "run.started",
     "node.started",
     "token",
-    "node.finished",
+    "node.completed",
     "node.failed",
-    "run.finished",
+    "edge.followed",
+    "run.completed",
     "run.failed",
+    "run.cancelled",
     "error",
   ]),
   data: z.unknown().optional(),
+  /** Monotonic per-run sequence (persisted events); absent for token. */
+  seq: z.number().optional(),
 });
 
 export type PropRunEvent = z.infer<typeof schemaRunEvent>;

@@ -77,6 +77,9 @@ async function main() {
   await routeV1.runs.chat(app);
   await routeV1.runs.deepseek(app);
   await routeV1.runs.testApi(app);
+  // Register the parameterized status route LAST so its /:runId pattern does
+  // not shadow the more specific /v1/runs/* routes above.
+  await routeV1.runs.status(app);
 
   // ? Server startup configuration (port from env or fallback to 3000)
   const port = Number(envVar("PORT")) || 3000;

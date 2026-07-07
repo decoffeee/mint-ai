@@ -3,6 +3,7 @@ import { routeRunsChat } from "./runs/chat";
 import { routeRunsDeepseek } from "./runs/deepseek";
 import { routeRunsPost } from "./runs/post";
 import { routeRunsStream } from "./runs/stream";
+import { routeRunsStatus } from "./runs/status";
 import { routeRunsTest } from "./runs/testapi";
 
 // ? V1 route bundle
@@ -12,7 +13,7 @@ export const routeV1 = {
   },
   runs: {
     post: routeRunsPost,
-    get: routeRunsStream,
+    status: routeRunsStatus,
     stream: routeRunsStream,
     chat: routeRunsChat,
     deepseek: routeRunsDeepseek,

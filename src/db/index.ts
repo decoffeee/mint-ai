@@ -1,8 +1,13 @@
 import { Kysely, PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { Pool, types as pgTypes } from "pg";
 import { envVar } from "@/shared/env";
 import { logger } from "@/shared/logging";
 import type { Database } from "./schema";
+
+// Parse int8/bigint (OID 20) as a JS number. Our bigint columns (run_events.seq,
+// session_messages.id) stay well within Number.MAX_SAFE_INTEGER, and this keeps
+// the schema types (number) accurate at runtime.
+pgTypes.setTypeParser(20, (v) => (v === null ? null : Number(v)));
 
 let pool: Pool | null = null;
 let db: Kysely<Database> | null = null;

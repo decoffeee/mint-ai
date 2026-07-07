@@ -15,6 +15,18 @@ import { isErr } from "@/shared/result";
 import type { Executor, RuntimeConfig } from "@/shared/executor-context";
 import { envVar } from "@/shared/env";
 import { createServices } from "@/orchestrator/services";
+import { appendRunEvent } from "@/shared/events/runEvents";
+import {
+  createRun,
+  markRunning,
+  initPending,
+  markVisited,
+  failRun,
+  startNode,
+  completeNode,
+  failNode,
+} from "@/shared/runState";
+import { serializeExecutorError } from "@/orchestrator/worker/failure";
 
 import "dotenv/config";
 
@@ -74,14 +86,34 @@ const runsWorker = new Worker(
       "Workflow initiated",
     );
 
-    const wf = getWorkflow(workflowId);
-    if (!wf) throw new Error(`Unknown workflow: ${workflowId}`);
+    // Ensure a durable run row exists (idempotent) — covers every enqueue path,
+    // not just POST /v1/runs.
+    await createRun({ runId, workflowId, sessionId, input });
 
-    // emit run.started
-    eventBus.emitEvent({ runId, type: "run.started" });
+    const wf = getWorkflow(workflowId);
+    if (!wf) {
+      await failRun(runId, { code: "UNKNOWN_WORKFLOW", message: workflowId });
+      await appendRunEvent(runId, "run.failed", {
+        error: { code: "UNKNOWN_WORKFLOW", message: `Unknown workflow: ${workflowId}` },
+      });
+      throw new Error(`Unknown workflow: ${workflowId}`);
+    }
 
     const entryNode = wf.nodes.find((n) => n.id === wf.entry);
-    if (!entryNode) throw new Error(`No entry node in workflow: ${workflowId}`);
+    if (!entryNode) {
+      await failRun(runId, { code: "NO_ENTRY_NODE", message: workflowId });
+      await appendRunEvent(runId, "run.failed", {
+        error: { code: "NO_ENTRY_NODE", message: `No entry node in workflow: ${workflowId}` },
+      });
+      throw new Error(`No entry node in workflow: ${workflowId}`);
+    }
+
+    await markRunning(runId);
+    await appendRunEvent(runId, "run.started", { workflowId });
+
+    // One in-flight node (the entry) and mark it visited (cycle guard).
+    await initPending(runId, 1);
+    await markVisited(runId, entryNode.id);
 
     logger.info(
       {
@@ -95,15 +127,19 @@ const runsWorker = new Worker(
       "Enqueued entry node",
     );
 
-    await nodesQueue.add("node", {
-      runId,
-      workflowId,
-      nodeId: entryNode.id,
-      kind: entryNode.kind,
-      sessionId,
-      input: { ...input },
-      config: entryNode.config ?? {},
-    });
+    await nodesQueue.add(
+      "node",
+      {
+        runId,
+        workflowId,
+        nodeId: entryNode.id,
+        kind: entryNode.kind,
+        sessionId,
+        input: { ...input },
+        config: entryNode.config ?? {},
+      },
+      { jobId: `${runId}__${entryNode.id}` }, // BullMQ jobIds cannot contain ':'
+    );
   },
   {
     connection,
@@ -128,19 +164,22 @@ const nodesWorker = new Worker(
     const executor = resolveExecutor(kind);
     if (!executor) throw new Error(`No executor found for kind: ${kind}`);
 
-    eventBus.emitEvent({ runId, type: "node.started", data: { nodeId } });
+    const attempt = job.attemptsMade ?? 0;
+    await startNode({ runId, nodeId, kind, attempt, input });
+    await appendRunEvent(runId, "node.started", { nodeId, kind, attempt });
 
-    // Central failure disposition: emit node.failed (+ run.failed when terminal)
-    // and log. It never throws — instead it records a pending retry, which is
-    // thrown once after the try/catch. This keeps a retryable failure from being
-    // handled twice (throw inside try → caught → handled again). Non-retryable
-    // errors leave `retryError` null so BullMQ does NOT retry (Ticket 1.1).
+    // Central failure disposition: persist the node failure, emit node.failed
+    // (+ run.failed and mark the run failed when terminal), and record a pending
+    // retry to throw once after the try/catch. Recording the retry (rather than
+    // throwing inside) prevents a retryable failure being handled twice
+    // (throw inside try → caught → handled again). Non-retryable errors leave
+    // `retryError` null so BullMQ does NOT retry (Ticket 1.1).
     let retryError: unknown = null;
-    const disposeFailure = (rawError: unknown): void => {
+    const disposeFailure = async (rawError: unknown): Promise<void> => {
       const error = toExecutorError(rawError, nodeId);
       const decision = decideFailure(error, {
         nodeId,
-        attemptsMade: job.attemptsMade ?? 0,
+        attemptsMade: attempt,
         maxAttempts: job.opts?.attempts ?? 1,
       });
 
@@ -151,8 +190,10 @@ const nodesWorker = new Worker(
           : "Node execution failed (terminal)",
       );
 
+      await failNode({ runId, nodeId, error: serializeExecutorError(error) });
       for (const ev of decision.events) {
-        eventBus.emitEvent({ runId, type: ev.type, data: ev.data });
+        if (ev.type === "run.failed") await failRun(runId, ev.data.error);
+        await appendRunEvent(runId, ev.type, ev.data as Record<string, unknown>);
       }
 
       if (decision.retry) retryError = error;
@@ -182,25 +223,18 @@ const nodesWorker = new Worker(
 
       // Handle Result type - check if error or success
       if (isErr(result)) {
-        disposeFailure(result.error);
+        await disposeFailure(result.error);
       } else {
         const nodeResult = result.value;
 
-        eventBus.emitEvent({
-          runId,
-          type: "node.finished",
-          data: { nodeId, result: nodeResult },
+        await completeNode({ runId, nodeId, output: nodeResult });
+        await appendRunEvent(runId, "node.completed", {
+          nodeId,
+          result: nodeResult,
         });
 
         logger.info(
-          {
-            event: "node.completed",
-            runId,
-            workflowId,
-            sessionId,
-            nodeId,
-            kind,
-          },
+          { event: "node.completed", runId, workflowId, sessionId, nodeId, kind },
           "Node execution completed",
         );
 
@@ -214,7 +248,7 @@ const nodesWorker = new Worker(
         });
       }
     } catch (err) {
-      disposeFailure(err);
+      await disposeFailure(err);
     }
 
     // Re-throw outside the try so a retryable failure is dispatched to BullMQ

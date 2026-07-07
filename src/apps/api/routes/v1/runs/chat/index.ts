@@ -34,7 +34,7 @@ export async function routeRunsChat(app: FastifyInstance) {
     const p = new Promise((resolve, reject) => {
       const unsub = eventBus.subscribe(runId, (event) => {
         if (
-          event.type === "node.finished" &&
+          event.type === "node.completed" &&
           event.data.nodeId === "agents.reasoning"
         ) {
           unsub();
@@ -76,8 +76,8 @@ export async function routeRunsChat(app: FastifyInstance) {
       const unsub = eventBus.subscribe(runId, (event) => {
         console.log(`[CHAT] Received event for ${runId}:`, event.type);
 
-        // Listen for run.finished which contains the final output
-        if (event.type === "run.finished") {
+        // Listen for run.completed which contains the final output
+        if (event.type === "run.completed") {
           console.log(
             `[CHAT] Got run.finished for ${runId}, resolving with:`,
             event.data?.output,
