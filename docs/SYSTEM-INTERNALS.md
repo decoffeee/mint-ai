@@ -314,7 +314,9 @@ Zod for tool args), [lcToText](../src/shared/helpers/lcToText/index.ts),
 
 Workflow schema (`schemaWorkflow`) is in
 [workflowRegistry.type.ts](../src/workflows/workflowRegistry.type.ts). Edges use
-**`{ from, to }`** (docs incorrectly say `{ source, target }`).
+**`{ from, to }`**. `registerWorkflow` also structurally validates each workflow
+at boot (`validateWorkflow`): unique node ids, entry is a declared node, and
+every edge references a declared node.
 
 ---
 
@@ -334,7 +336,7 @@ seen in use: `INVALID_INPUT`, `INVALID_OUTPUT`, `CONFIG_ERROR`, `INTERNAL_ERROR`
 |---|-----------|---------|
 | D1 | Router/branching "planned" | **Implemented** (`system.router` + `target` edge filtering). |
 | D2 | "DeepSeek only", multi-model planned | **DeepSeek + OpenAI + Claude** adapters exist. |
-| D3 | Edges `{ source, target }` | Edges are `{ from, to }`. |
+| D3 | ~~Edges `{ source, target }`~~ | Resolved — docs and code both use `{ from, to }`; validated at registration. |
 | D4 | `ctx.memory`/`ctx.models` are the DI path | Worker injects **stubs**; real code uses **direct imports**. |
 | D5 | `GET /v1/runs/:id` status endpoint | Not wired; no run-status store. |
 | D6 | Session TTL 24h, larger history | **20 messages, 1h TTL**. |

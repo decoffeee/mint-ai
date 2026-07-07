@@ -94,7 +94,7 @@ A **workflow** is a directed graph of **nodes** and **edges**.
 interface Workflow {
   id: string; // e.g., "momo.salesbot"
   nodes: Node[]; // Execution steps
-  edges: Edge[]; // Connections: { source, target }
+  edges: Edge[]; // Connections: { from, to }
 }
 ```
 

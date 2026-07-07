@@ -42,8 +42,8 @@ interface Node {
 }
 
 interface Edge {
-  source: string;       // Node ID
-  target: string;       // Node ID
+  from: string;         // Source node ID
+  to: string;           // Destination node ID
 }
 ```
 
@@ -229,7 +229,7 @@ export const workflowExampleFlow: Workflow = {
     },
   ],
 
-  edges: [{ source: "guard", target: "reason" }],
+  edges: [{ from: "guard", to: "reason" }],
 };
 ```
 
@@ -335,9 +335,9 @@ Be friendly, professional, and concise.`,
   ],
 
   edges: [
-    { source: "guard", target: "memory_fetch" },
-    { source: "memory_fetch", target: "reason" },
-    { source: "reason", target: "memory_update" },
+    { from: "guard", to: "memory_fetch" },
+    { from: "memory_fetch", to: "reason" },
+    { from: "reason", to: "memory_update" },
   ],
 };
 ```
@@ -401,9 +401,9 @@ With a **router node**, you can branch based on LLM output:
     }
   ],
   edges: [
-    { source: "reason", target: "route" },
-    { source: "route", target: "handle_purchase" },  // branch A
-    { source: "route", target: "handle_support" }    // branch B
+    { from: "reason", to: "route" },
+    { from: "route", to: "handle_purchase" },  // branch A
+    { from: "route", to: "handle_support" }    // branch B
   ]
 }
 ```
@@ -444,7 +444,7 @@ Always validate input first:
 
 ```typescript
 edges: [
-  { source: "guard", target: "reason" }, // ✓ Guard first
+  { from: "guard", to: "reason" }, // ✓ Guard first
 ];
 ```
 
@@ -452,7 +452,7 @@ Not:
 
 ```typescript
 edges: [
-  { source: "reason", target: "guard" }, // ✗ Process before guarding
+  { from: "reason", to: "guard" }, // ✗ Process before guarding
 ];
 ```
 

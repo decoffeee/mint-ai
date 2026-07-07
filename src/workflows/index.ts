@@ -1,20 +1,20 @@
-import { logger } from "@/shared/logging";
-import { schemaWorkflow, PropWorkflow } from "./workflowRegistry.type";
+import {
+  schemaWorkflow,
+  validateWorkflow,
+  PropWorkflow,
+} from "./workflowRegistry.type";
 import { workflowMomoSalesbot } from "./momo/salesbot";
 import { workflowBusinessOnboarding } from "./momo/onboarding";
 import { workflowJoker } from "./joker";
 import { workflowDeepseekReasoning } from "./deepseek";
 
-const workflows: Record<string, any> = {
-  "momo.salesbot": workflowMomoSalesbot,
-  "business.onboarding": workflowBusinessOnboarding,
-  "joker.chatbot": workflowJoker,
-  "deepseek.reasoning": workflowDeepseekReasoning,
-};
+const workflows: Record<string, PropWorkflow> = {};
 
-// ? Register a workflow (validates at startup)
+// ? Register a workflow — parses and structurally validates at startup, so a
+//   malformed workflow fails fast at boot rather than mid-run.
 export function registerWorkflow(def: PropWorkflow) {
   const parsed = schemaWorkflow.parse(def);
+  validateWorkflow(parsed);
   workflows[parsed.id] = parsed;
 }
 
