@@ -4,6 +4,8 @@ type RunEvent = {
   runId: string;
   type: string;
   data?: any;
+  /** Monotonic per-run sequence for persisted events; absent for live-only (token). */
+  seq?: number;
 };
 
 type Listener = (event: RunEvent) => void;

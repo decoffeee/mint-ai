@@ -51,7 +51,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       output      jsonb,
       error       jsonb,
       started_at  timestamptz,
-      finished_at timestamptz
+      finished_at timestamptz,
+      CONSTRAINT run_nodes_run_node_uq UNIQUE (run_id, node_id)
     );
   `.execute(db);
   await sql`CREATE INDEX run_nodes_run_idx ON run_nodes (run_id);`.execute(db);
