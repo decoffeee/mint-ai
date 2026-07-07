@@ -6,133 +6,54 @@ import {
 } from "./chat.type";
 import { randomUUID } from "node:crypto";
 import { runsQueue } from "@/orchestrator/queue";
-import { eventBus } from "@/shared/events/eventBus";
-import { registerSecurity } from "@/apps/api/plugins/security";
+import { awaitRunOutcome } from "@/apps/api/runOutcome";
 
-// helper: wait for a specific node.finished event for this run
-async function waitForNodeFinished(runId: string, nodeId: string) {
-  return new Promise<any>((resolve) => {
-    const unsubscribe = eventBus.subscribe(runId, (event) => {
-      if (event.type === "node.finished" && event.data?.nodeId === nodeId) {
-        unsubscribe(); // stop listening once we have what we need
-        resolve(event);
-      }
-    });
-  });
+/**
+ * Enqueue a run and wait for its terminal outcome, then shape the reply.
+ * awaitRunOutcome is race-free (awaited subscribe + durable catch-up + timeout),
+ * so enqueue-then-await is safe even if the run finishes before we subscribe.
+ */
+async function runSync(
+  reply: any,
+  runId: string,
+  workflowId: string,
+  sessionId: string,
+  input: unknown,
+) {
+  await runsQueue.add(
+    "start-run",
+    { runId, workflowId, sessionId, input },
+    { jobId: runId },
+  );
+
+  try {
+    const outcome = await awaitRunOutcome(runId);
+    if (outcome.status === "failed") {
+      logger.error({ runId, workflowId, error: outcome.error }, "Sync run failed");
+      return reply.code(500).send({ error: "Workflow execution failed" });
+    }
+    return reply.code(200).send(
+      routeRunsChatOutputSchema.parse({
+        runId,
+        reply: outcome.output?.reply ?? "",
+        summary: outcome.output?.summary,
+      }),
+    );
+  } catch (error) {
+    logger.error({ runId, workflowId, error }, "Sync run error");
+    return reply.code(504).send({ error: (error as Error).message });
+  }
 }
 
-// ? Route plugin for POST /v1/runs/chat
+// ? Route plugin for POST /v1/runs/chat and /v1/runs/onboarding
 export async function routeRunsChat(app: FastifyInstance) {
   app.post("/v1/runs/onboarding", async (request, reply) => {
-    // Validate request body
     const body = routeRunsPostInputSchema.parse(request.body);
-
-    const runId = randomUUID();
-    const wfId = "business.onboarding"; // 👈 use onboarding workflow
-
-    // Promise that resolves when reasoning node finishes
-    const p = new Promise((resolve, reject) => {
-      const unsub = eventBus.subscribe(runId, (event) => {
-        if (
-          event.type === "node.completed" &&
-          event.data.nodeId === "agents.reasoning"
-        ) {
-          unsub();
-          resolve({
-            runId,
-            reply: event.data.result.reply,
-            summary: event.data.result.summary,
-          });
-        }
-        if (event.type === "run.failed") {
-          unsub();
-          reject(new Error("Run failed"));
-        }
-      });
-    });
-
-    // Enqueue run
-    await runsQueue.add(
-      "start-run",
-      {
-        runId,
-        workflowId: wfId,
-        sessionId: body.sessionId,
-        input: body.input,
-      },
-      { jobId: runId },
-    );
-
-    const result = await p;
-    return reply.code(200).send(routeRunsChatOutputSchema.parse(result));
+    return runSync(reply, randomUUID(), "business.onboarding", body.sessionId, body.input);
   });
 
   app.post("/v1/runs/chat", async (request, reply) => {
     const body = routeRunsPostInputSchema.parse(request.body);
-    const runId = randomUUID();
-
-    const wfId = "joker.chatbot"; // 👈 use joker chatbot workflow
-
-    // Set up listener BEFORE enqueuing to avoid race condition
-    const p = new Promise<any>((resolve, reject) => {
-      let timeout: NodeJS.Timeout;
-      console.log(`[CHAT] Setting up listener for runId: ${runId}`);
-      const unsub = eventBus.subscribe(runId, (event) => {
-        console.log(`[CHAT] Received event for ${runId}:`, event.type);
-
-        // Listen for run.completed which contains the final output
-        if (event.type === "run.completed") {
-          console.log(
-            `[CHAT] Got run.finished for ${runId}, resolving with:`,
-            event.data?.output,
-          );
-          clearTimeout(timeout);
-          unsub();
-          resolve({
-            runId,
-            reply: event.data?.output?.reply ?? "",
-            summary: event.data?.output?.summary,
-          });
-        }
-
-        if (event.type === "run.failed") {
-          console.log(`[CHAT] Got run.failed for ${runId}`);
-          logger.error({ runId, event }, "Chat endpoint: run failed");
-          clearTimeout(timeout);
-          unsub();
-          reject(new Error("Workflow execution failed"));
-        }
-      });
-
-      // Set 60 second timeout to prevent hanging
-      timeout = setTimeout(() => {
-        unsub();
-        reject(
-          new Error(
-            "Workflow execution timeout - no response from agents.reasoning",
-          ),
-        );
-      }, 60000);
-    });
-
-    // Now enqueue the job
-    await runsQueue.add(
-      "start-run",
-      {
-        runId,
-        workflowId: wfId,
-        sessionId: body.sessionId,
-        input: body.input,
-      },
-      { jobId: runId },
-    );
-
-    try {
-      const result = await p;
-      return reply.code(200).send(routeRunsChatOutputSchema.parse(result));
-    } catch (error) {
-      logger.error({ runId, error }, "Chat endpoint error");
-      return reply.code(500).send({ error: (error as Error).message });
-    }
+    return runSync(reply, randomUUID(), "joker.chatbot", body.sessionId, body.input);
   });
 }

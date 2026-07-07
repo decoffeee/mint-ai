@@ -30,8 +30,9 @@ first with file:line and a concrete trigger.
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
 - `zodSchemaRebuilder` degrades non-primitive fields to `z.any()` (tool arg
   schemas + custom outputSchema field types).
-- Sync endpoints (/chat,/deepseek,/onboarding) can miss `run.completed`
-  (subscribe not awaited, no replay); `/onboarding` has no timeout.
+- Sync endpoints go through `awaitRunOutcome` (awaited subscribe + durable
+  catch-up + timeout) — don't reintroduce a plain `eventBus.subscribe`-then-wait
+  for a terminal event; a fast run's event can be missed.
 - `${{fromAI}}` still needs `config.schema` to declare the field.
 
 ## Verification, not just reading

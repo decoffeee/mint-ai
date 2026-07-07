@@ -57,6 +57,14 @@ processes / horizontal scaling).
   the key/quote/escape). A custom `outputSchema` suppresses per-token events (no
   single reply field); the caller reads the validated object from the result.
 
+- **Sync endpoints are race-free.** `/chat`, `/deepseek`, `/onboarding` now go
+  through `awaitRunOutcome` (`src/apps/api/runOutcome.ts`): subscribe live with an
+  **awaited** `eventBus.subscribeAndWait` (SUBSCRIBE is active before we wait),
+  then **read durable run state** so a run that finished before/while subscribing
+  still resolves (from Postgres, not a missed live event), bounded by a timeout
+  (`/onboarding` can no longer hang forever — returns 504). All three read the
+  terminal `run.output` (`{reply, summary}`; reasoning is the last node).
+
 ## 🟠 Silently-wrong behavior (still open)
 
 - **`zodSchemaRebuilder` under-validates.** Only flat string/number/boolean;
@@ -74,13 +82,12 @@ processes / horizontal scaling).
   union (survives via `| string`). Prefer `validationError()`.
 
 ## 🟡 API / endpoint issues
-- Sync endpoints `/chat`, `/deepseek`, `/onboarding` subscribe live-only for
-  `run.completed` and `eventBus.subscribe` doesn't await the Redis `SUBSCRIBE`.
-  With the process split, a fast run's completion can be missed → 60s timeout.
-  `/onboarding` has no timeout → can hang forever. The SSE `/stream` (`/events`)
-  route is safer (it replays from Postgres) but has a small subscribe-not-awaited
-  window too.
-- `GET /v1/runs/:id` reports `tokensUsed` — always 0 (see metrics above).
+- Sync endpoints (`/chat`, `/deepseek`, `/onboarding`) are fixed — see
+  `awaitRunOutcome` under "Fixed" above. `eventBus.subscribe` (plain) still
+  doesn't await SUBSCRIBE; use `subscribeAndWait` when a missed event matters.
+  The SSE `/stream` (`/events`) route replays from Postgres and still has a small
+  subscribe-not-awaited window (buffered, so low-risk).
+- `GET /v1/runs/:id` reports `tokensUsed` — now real (see token metrics above).
 
 ## 🟡 Tests
 - **Not hermetic:** `npm test` needs Redis + Postgres running (`MINT_REDIS_URL`,

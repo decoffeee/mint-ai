@@ -31,22 +31,39 @@ class EventBus {
     });
   }
 
-  subscribe(runId: string, fn: Listener) {
-    this.ensureInitialized();
-
-    if (!this.listeners[runId]) {
-      this.listeners[runId] = [];
-      getRedisSubscriber().subscribe(`run:${runId}:events`);
-    }
+  private register(runId: string, fn: Listener): () => void {
+    this.listeners[runId] ??= [];
     this.listeners[runId].push(fn);
-
     return () => {
-      this.listeners[runId] = this.listeners[runId].filter((l) => l !== fn);
+      const fns = this.listeners[runId];
+      if (!fns) return;
+      this.listeners[runId] = fns.filter((l) => l !== fn);
       if (!this.listeners[runId].length) {
         delete this.listeners[runId];
         getRedisSubscriber().unsubscribe(`run:${runId}:events`);
       }
     };
+  }
+
+  subscribe(runId: string, fn: Listener) {
+    this.ensureInitialized();
+    if (!this.listeners[runId]) getRedisSubscriber().subscribe(`run:${runId}:events`);
+    return this.register(runId, fn);
+  }
+
+  /**
+   * Like {@link subscribe} but AWAITS the Redis SUBSCRIBE before resolving, so
+   * no event published after this resolves can be missed. Callers that must not
+   * lose a fast run's terminal event (sync request/response endpoints) use this
+   * — a plain `subscribe()` returns before SUBSCRIBE has taken effect, leaving a
+   * gap where `run.completed` can be published to no one.
+   */
+  async subscribeAndWait(runId: string, fn: Listener): Promise<() => void> {
+    this.ensureInitialized();
+    if (!this.listeners[runId]) {
+      await getRedisSubscriber().subscribe(`run:${runId}:events`);
+    }
+    return this.register(runId, fn);
   }
 
   emitEvent(event: RunEvent) {
