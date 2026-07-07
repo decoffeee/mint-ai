@@ -156,6 +156,61 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     if (isOk(result)) expect(result.value.reply).toBe("see laptops");
   });
 
+  it("streams CLEAN reply text over token events, not raw JSOC JSON (T2.2)", async () => {
+    // Model streams JSOC in several chunks that split the scaffolding and the
+    // reply value across boundaries.
+    const chunks = ['{"v":"jsoc-1","re', 'ply":"Hello ', 'there', '!","summary":{"phase":"p","intent":"i"}}'];
+    const events: Array<{ type: string; data: any }> = [];
+    const model = {
+      stream: async function* () {
+        for (const c of chunks) yield { content: c };
+      },
+      invoke: async () => ({ content: chunks.join("") }),
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+      emitEvent: async (type, data) => {
+        events.push({ type, data });
+      },
+    });
+
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, { chatModel: "mock" });
+    expect(isOk(res)).toBe(true);
+    if (isOk(res)) expect(res.value.reply).toBe("Hello there!");
+
+    const streamed = events.filter((e) => e.type === "token").map((e) => e.data.content).join("");
+    expect(streamed).toBe("Hello there!"); // clean prose
+    expect(streamed).not.toContain('{"v"'); // no JSON scaffolding leaked
+    expect(streamed).not.toContain("summary");
+  });
+
+  it("suppresses token events for a custom outputSchema (no single reply field)", async () => {
+    const content = '{"reply":"ok","category":"laptops"}';
+    const events: Array<{ type: string; data: any }> = [];
+    const model = {
+      stream: async function* () {
+        yield { content };
+      },
+      invoke: async () => ({ content }),
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+      emitEvent: async (type, data) => {
+        events.push({ type, data });
+      },
+    });
+    await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, {
+      chatModel: "mock",
+      outputSchema: { type: "object", properties: { reply: { type: "string" } }, required: ["reply"] },
+    });
+    // No raw-JSON token events emitted for the structured (custom) path.
+    expect(events.filter((e) => e.type === "token")).toHaveLength(0);
+  });
+
   it("instructs the model with the CUSTOM schema prompt, not JSOC (T1.1)", async () => {
     const captured: string[] = [];
     const content = '{"reply":"ok","category":"laptops"}';

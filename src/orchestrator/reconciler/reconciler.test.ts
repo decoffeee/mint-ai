@@ -22,6 +22,7 @@ import { runsQueue, nodesQueue } from "@/orchestrator/queue";
 import { getWorkflow } from "@/workflows";
 import { getRedisClient } from "@/shared/redis/redis";
 import { getDb, closeDb } from "@/db";
+import { sql } from "kysely";
 import type { RunNodeRow } from "@/db/schema";
 
 // Real registered workflow: system.guardPolicy → agents.reasoning (linear).
@@ -34,10 +35,17 @@ async function cleanQueues() {
   await nodesQueue.obliterate({ force: true }).catch(() => {});
 }
 
-/** Create a run already flipped to `running` (started_at stamped). */
+/** Create a run already flipped to `running`, backdated so it's unambiguously
+ * past any olderThanSec cutoff (started_at has microsecond precision while a
+ * JS-computed cutoff is millisecond — same-ms collisions would else flake). */
 async function makeRunning(workflowId = WF_ID): Promise<string> {
   const run = await createRun({ workflowId, input: { q: "hi" } });
   await markRunning(run.id);
+  await getDb()
+    .updateTable("runs")
+    .set({ started_at: sql`now() - interval '1 minute'` })
+    .where("id", "=", run.id)
+    .execute();
   return run.id;
 }
 

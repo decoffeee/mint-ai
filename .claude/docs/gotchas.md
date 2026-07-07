@@ -50,12 +50,15 @@ processes / horizontal scaling).
   still covers jobs that *were* picked up). Proven end-to-end through the real
   worker in `reconciler-e2e.test.ts`.
 
+- **Streaming emits CLEAN reply text**, not raw JSOC JSON. The no-tools path
+  feeds the raw stream through `JsocReplyStreamer`
+  (`src/shared/helpers/parseJSOC/replyStream.ts`), which reveals only the decoded
+  `reply` string over SSE `token` events (tolerant of chunk boundaries splitting
+  the key/quote/escape). A custom `outputSchema` suppresses per-token events (no
+  single reply field); the caller reads the validated object from the result.
+
 ## 🟠 Silently-wrong behavior (still open)
 
-- **Streaming emits raw JSOC JSON tokens.** The no-tools path streams the model's
-  JSON output token-by-token to SSE `token` events, so a client sees
-  `{"v":"jsoc-1","reply":"...` not clean text. Clean `reply` is only extracted
-  after the stream.
 - **`zodSchemaRebuilder` under-validates.** Only flat string/number/boolean;
   anything else becomes `z.any()` and extra keys are stripped, not rejected
   (affects tool arg schemas and custom outputSchema field types).

@@ -14,7 +14,18 @@ import {
 import { getRunEvents } from "@/shared/events/runEvents";
 import { reconcileRunningRuns } from "./index";
 import { getRedisClient } from "@/shared/redis/redis";
-import { closeDb } from "@/db";
+import { getDb, closeDb } from "@/db";
+import { sql } from "kysely";
+
+/** Backdate a run's started_at so it is unambiguously past an olderThanSec:0
+ * cutoff (avoids a sub-millisecond flake vs microsecond started_at). */
+async function backdate(runId: string) {
+  await getDb()
+    .updateTable("runs")
+    .set({ started_at: sql`now() - interval '1 minute'` })
+    .where("id", "=", runId)
+    .execute();
+}
 
 /**
  * True end-to-end: an orphaned `running` run is healed by the reconciler and
@@ -81,6 +92,7 @@ describe("reconciler → real worker (orphaned running run)", () => {
   it("heals a fresh run whose entry was never enqueued, then completes it", async () => {
     const run = await createRun({ workflowId: WF_ID, input: { payload: "x" } });
     await markRunning(run.id); // running, but no entry job — the crash gap
+    await backdate(run.id);
 
     const healed = await reconcileRunningRuns({ olderThanSec: 0 });
     expect(healed).toBeGreaterThanOrEqual(1);
@@ -91,6 +103,7 @@ describe("reconciler → real worker (orphaned running run)", () => {
   it("heals a run whose successor enqueue was lost, then completes it", async () => {
     const run = await createRun({ workflowId: WF_ID, input: { payload: "y" } });
     await markRunning(run.id);
+    await backdate(run.id);
     // Entry ran to completion, but its successor (B) was never enqueued.
     await startNode({ runId: run.id, nodeId: "A", kind: "system.nodeNoop", attempt: 0 });
     await completeNode({ runId: run.id, nodeId: "A", output: { from: "A" } });

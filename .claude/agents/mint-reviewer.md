@@ -28,7 +28,6 @@ first with file:line and a concrete trigger.
 - Uses `system.nodeNoop` (correct) not `system.noop` (unresolvable)?
 
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
-- Streaming (no-tools) emits raw JSOC JSON tokens over SSE, not clean text.
 - `zodSchemaRebuilder` degrades non-primitive fields to `z.any()` (tool arg
   schemas + custom outputSchema field types).
 - Sync endpoints (/chat,/deepseek,/onboarding) can miss `run.completed`
