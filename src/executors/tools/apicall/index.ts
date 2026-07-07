@@ -78,39 +78,34 @@ export async function toolApiCall(
       "toolApiCall invoked",
     );
 
-    // 3. Execute API dispatch based on method
+    // 3. Execute API dispatch based on method (explicit — no silent fallback)
     let res;
     try {
-      if (method === "GET") {
-        // Never send a body for GET
-        res = await apiDispatch.get(
-          resolvedConfig.url,
-          resolvedConfig.query,
-          resolvedConfig.headers,
-        );
-      } else if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-        res =
-          (await apiDispatch[method.toLowerCase()]?.(
-            resolvedConfig.url,
-            resolvedConfig.body,
-            resolvedConfig.headers,
-          )) ??
-          (await apiDispatch.post(
-            resolvedConfig.url,
-            resolvedConfig.body,
-            resolvedConfig.headers,
-          ));
-      } else {
-        // Fallback → treat as GET
-        ctx.logger.debug(
-          { method, nodeId: ctx.nodeId },
-          "Unknown method, falling back to GET",
-        );
-        res = await apiDispatch.get(
-          resolvedConfig.url,
-          resolvedConfig.query,
-          resolvedConfig.headers,
-        );
+      const { url, query, body, headers } = resolvedConfig;
+      switch (method) {
+        case "GET":
+          res = await apiDispatch.get(url, query, headers); // never a body for GET
+          break;
+        case "POST":
+          res = await apiDispatch.post(url, body, headers);
+          break;
+        case "PUT":
+          res = await apiDispatch.put(url, body, headers);
+          break;
+        case "PATCH":
+          res = await apiDispatch.patch(url, body, headers);
+          break;
+        case "DELETE":
+          res = await apiDispatch.delete(url, body, headers);
+          break;
+        default:
+          return err(
+            createExecutorError(
+              "CONFIG_ERROR",
+              `Unsupported HTTP method: ${method}`,
+              { nodeId: ctx.nodeId, retryable: false },
+            ),
+          );
       }
     } catch (dispatchErr) {
       ctx.logger.error(

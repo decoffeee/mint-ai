@@ -9,50 +9,57 @@ function toQueryString(params?: Record<string, any>): string {
     .join("&");
   return qs ? `?${qs}` : "";
 }
-2;
 
-// ? GET: only params (as query string) and headers allowed!
+async function toStructured(res: {
+  statusCode: number;
+  body: { json: () => Promise<unknown> };
+}): Promise<PropApiDispatchStructured> {
+  const data = await res.body.json().catch(() => null);
+  return { status: res.statusCode, data };
+}
+
+// ? GET: only params (as query string) and headers allowed
 async function get(
   url: string,
   params?: Record<string, any>,
   headers?: Record<string, any>,
 ) {
-  const fullUrl = url + toQueryString(params);
-  const res = await request(fullUrl, { method: "GET", headers });
-  const data = await res.body.json().catch(() => null);
-  const structured: PropApiDispatchStructured = {
-    status: res.statusCode,
-    data,
-  };
-
-  console.log;
-
-  return structured;
+  const res = await request(url + toQueryString(params), {
+    method: "GET",
+    headers,
+  });
+  return toStructured(res);
 }
 
-// ? POST: JSON body (stringified), plus headers
-async function post(url: string, body?: any, headers?: Record<string, any>) {
+// ? Body methods: JSON body (stringified) + headers. One implementation, one method.
+async function withBody(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  url: string,
+  body?: any,
+  headers?: Record<string, any>,
+) {
   const res = await request(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(headers || {}),
-    },
+    method,
+    headers: { "content-type": "application/json", ...(headers || {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.body.json().catch(() => null);
-  const structured: PropApiDispatchStructured = {
-    status: res.statusCode,
-    data,
-  };
-
-  return structured;
+  return toStructured(res);
 }
 
-export const apiDispatch: any = {
+const post = (url: string, body?: any, headers?: Record<string, any>) =>
+  withBody("POST", url, body, headers);
+const put = (url: string, body?: any, headers?: Record<string, any>) =>
+  withBody("PUT", url, body, headers);
+const patch = (url: string, body?: any, headers?: Record<string, any>) =>
+  withBody("PATCH", url, body, headers);
+// DELETE with an optional body (some APIs accept one).
+const del = (url: string, body?: any, headers?: Record<string, any>) =>
+  withBody("DELETE", url, body, headers);
+
+export const apiDispatch = {
   get,
   post,
-  put: () => {},
-  patch: () => {},
-  delete: () => {},
+  put,
+  patch,
+  delete: del,
 };
