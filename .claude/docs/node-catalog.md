@@ -33,8 +33,10 @@ Registered `nodes.agents.reasoning`.
   - `tools` (array): apicall/custom tool declarations (see `/create-tool`).
   - `outputSchema` (JSON descriptor): supported — the model is instructed with a
     prompt derived from the schema and the result is validated recursively
-    (primitives, `enum`, `array`, nested `object`) with unknown keys rejected
-    (`strict`). JSOC is the default.
+    (primitives, `enum`, `array`, nested `object`). JSOC is the default.
+  - `outputStrict` (boolean, default false): reject unknown keys in
+    `outputSchema` output instead of stripping them (opt-in; strict can fail a
+    run a lenient schema would pass).
 
 ### `system.router`
 Branch selector. Registered `nodes.system.router`.

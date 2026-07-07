@@ -20,6 +20,7 @@ import {
 } from "@/shared/runState";
 import { runsQueue, nodesQueue } from "@/orchestrator/queue";
 import { getWorkflow } from "@/workflows";
+import { schemaWorkflow } from "@/workflows/workflowRegistry.type";
 import { getRedisClient } from "@/shared/redis/redis";
 import { getDb, closeDb } from "@/db";
 import { sql } from "kysely";
@@ -130,6 +131,30 @@ describe("computeResumeFrontier (pure)", () => {
     const { frontier } = computeResumeFrontier(wf, nodes);
     expect(frontier).toHaveLength(0);
   });
+
+  it("completed ROUTER → only the chosen edge's target is in the frontier", () => {
+    // Synthetic router graph: R fans out to X and Y; R completed with target X.
+    const routerWf = schemaWorkflow.parse({
+      id: "itest.router.frontier",
+      entry: "R",
+      nodes: [
+        { id: "R", kind: "system.router" },
+        { id: "X", kind: "system.nodeNoop" },
+        { id: "Y", kind: "system.nodeNoop" },
+      ],
+      edges: [
+        { from: "R", to: "X" },
+        { from: "R", to: "Y" },
+      ],
+    });
+    // Router output is { target, matched }; only `target` is consulted.
+    const nodes = [
+      node({ node_id: "R", status: "completed", output: { target: "X", matched: true } }),
+    ];
+    const { frontier, visited } = computeResumeFrontier(routerWf, nodes);
+    expect(frontier.map((n) => n.id)).toEqual(["X"]); // Y excluded
+    expect(new Set(visited)).toEqual(new Set(["R", "X"]));
+  });
 });
 
 describe("reconcileRunningRuns (orphaned running gap)", () => {
@@ -213,6 +238,31 @@ describe("reconcileRunningRuns (orphaned running gap)", () => {
     // left alone because real work is still in flight.
     expect(await nodesQueue.getJob(`${runId}__${NEXT}`)).toBeFalsy();
     expect(await getRedisClient().get(`run:${runId}:pending`)).toBeNull();
+    expect((await getRun(runId))?.status).toBe("running");
+  });
+
+  it("two reconcilers sweeping the same orphan converge (no double-drive)", async () => {
+    // Simulates two worker processes racing on the same orphaned run: completed
+    // entry, lost successor. initPending is a SET and jobIds are deterministic,
+    // so the end state must be identical to a single sweep — pending is 1, not 2.
+    const runId = await makeRunning();
+    await startNode({ runId, nodeId: ENTRY, kind: ENTRY, attempt: 0 });
+    await completeNode({ runId, nodeId: ENTRY, output: { guard: "pass" } });
+
+    await Promise.all([
+      reconcileRunningRuns({ olderThanSec: 0 }),
+      reconcileRunningRuns({ olderThanSec: 0 }),
+    ]);
+
+    // Exactly one frontier job (deterministic jobId dedups), entry not re-run.
+    expect(await nodesQueue.getJob(`${runId}__${NEXT}`)).toBeTruthy();
+    expect(await nodesQueue.getJob(`${runId}__${ENTRY}`)).toBeFalsy();
+    // pending reflects a single in-flight node, not doubled.
+    expect(await getRedisClient().get(`run:${runId}:pending`)).toBe("1");
+    expect(new Set(await getRedisClient().smembers(`run:${runId}:visited`))).toEqual(
+      new Set([ENTRY, NEXT]),
+    );
+    // Not force-completed — the frontier node hasn't actually run.
     expect((await getRun(runId))?.status).toBe("running");
   });
 });

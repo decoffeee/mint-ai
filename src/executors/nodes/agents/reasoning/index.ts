@@ -115,13 +115,15 @@ const jsocSchema = z.object({
 /** Resolve the output schema for this node: custom descriptor, else JSOC. */
 function resolveOutputSchema(config?: {
   outputSchema?: Record<string, unknown>;
+  outputStrict?: boolean;
 }): { schema: z.ZodType<any>; custom: boolean } {
   if (config?.outputSchema) {
     return {
-      // Structured output is exact — reject unknown keys (mirrors JSOC's
-      // allow-list). Tool args below stay lenient.
+      // Lenient by default (unknown keys stripped). Opt in with
+      // `outputStrict: true` to reject unknown keys (mirrors JSOC's allow-list)
+      // — a behavior change a flaky model could trip, so it's the caller's call.
       schema: zodSchemaRebuilder(config.outputSchema as any, {
-        strict: true,
+        strict: config?.outputStrict === true,
       }) as z.ZodType<any>,
       custom: true,
     };
@@ -152,6 +154,8 @@ export const nodeAIReasoning = async (
     temperature?: number;
     dependencies?: string[];
     outputSchema?: Record<string, unknown>;
+    /** Reject unknown keys in `outputSchema` output (default: lenient/strip). */
+    outputStrict?: boolean;
     tools?: {
       name: string;
       type: string;

@@ -193,6 +193,32 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     expect(isErr(errRes)).toBe(true);
   });
 
+  it("outputStrict: unknown keys stripped by default, rejected when opted in (T2.4)", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: { reply: { type: "string" } },
+      required: ["reply"],
+    };
+    const content = '{"reply":"ok","extra":"nope"}'; // an undeclared key
+
+    // Default (lenient): the extra key is stripped, validation passes.
+    const lenient = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(content, [content]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isOk(lenient)).toBe(true);
+    if (isOk(lenient)) expect(lenient.value.reply).toBe("ok");
+
+    // Opt-in strict: the extra key is rejected → never validates → err.
+    const strict = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(content, [content]).ctx,
+      { chatModel: "mock", outputSchema, outputStrict: true },
+    );
+    expect(isErr(strict)).toBe(true);
+  });
+
   it("streams CLEAN reply text over token events, not raw JSOC JSON (T2.2)", async () => {
     // Model streams JSOC in several chunks that split the scaffolding and the
     // reply value across boundaries.

@@ -53,9 +53,12 @@ processes / horizontal scaling).
 - **Streaming emits CLEAN reply text**, not raw JSOC JSON. The no-tools path
   feeds the raw stream through `JsocReplyStreamer`
   (`src/shared/helpers/parseJSOC/replyStream.ts`), which reveals only the decoded
-  `reply` string over SSE `token` events (tolerant of chunk boundaries splitting
-  the key/quote/escape). A custom `outputSchema` suppresses per-token events (no
-  single reply field); the caller reads the validated object from the result.
+  `reply` string over SSE `token` events. It locates `reply` with a
+  string/escape/brace-depth-aware scan (only a DEPTH-1 key matches), so an escaped
+  `\"reply\"` in another field's value or a nested `reply` key can't mis-lock;
+  tolerant of chunk boundaries splitting the key/quote/escape. A custom
+  `outputSchema` suppresses per-token events (no single reply field); the caller
+  reads the validated object from the result.
 
 - **Sync endpoints are race-free.** `/chat`, `/deepseek`, `/onboarding` now go
   through `awaitRunOutcome` (`src/apps/api/runOutcome.ts`): subscribe live with an
@@ -68,10 +71,10 @@ processes / horizontal scaling).
 - **`zodSchemaRebuilder` validates the full descriptor**, recursively: primitives,
   `enum`, `array` (with `items`), and nested `object`
   (`src/shared/helpers/zodSchemaRebuilder`). Non-primitive fields no longer
-  degrade to `z.any()`. Custom `outputSchema` is rebuilt with `{ strict: true }`
-  (unknown keys rejected, matching JSOC's allow-list); tool-arg schemas stay
-  lenient (the model may over-provide). This now matches what
-  `describeOutputSchema` tells the model.
+  degrade to `z.any()`. Unknown-key handling is LENIENT by default (stripped);
+  set node config `outputStrict: true` to reject unknown keys in `outputSchema`
+  output (opt-in — strict can fail a run a lenient schema would have passed).
+  Tool-arg schemas stay lenient. Now matches what `describeOutputSchema` prompts.
 
 ## 🟡 Naming & wiring traps
 - Edges are **`{ from, to }`**, never `{ source, target }`.

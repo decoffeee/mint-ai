@@ -73,4 +73,31 @@ describe("JsocReplyStreamer", () => {
     expect(emitted).toBe("");
     expect(complete).toBe(true);
   });
+
+  it("ignores an escaped quoted \\\"reply\\\" token in an earlier field's value", () => {
+    // Structural scan must not lock onto the `"reply"` bytes inside the note value.
+    const raw = '{"summary":{"note":"say \\"reply\\" now"},"reply":"hi"}';
+    for (const n of [1, 2, 3, 5, 9, raw.length]) {
+      expect(streamInChunks(raw, n).emitted, `chunk size ${n}`).toBe("hi");
+    }
+  });
+
+  it("ignores a NESTED reply key and locks onto the top-level one", () => {
+    const raw = '{"summary":{"reply":"nested"},"reply":"real"}';
+    for (const n of [1, 2, 4, 8, raw.length]) {
+      expect(streamInChunks(raw, n).emitted, `chunk size ${n}`).toBe("real");
+    }
+  });
+
+  it("handles reply appearing after summary (key order independent)", () => {
+    const raw = '{"v":"jsoc-1","summary":{"phase":"p","intent":"i"},"reply":"after summary"}';
+    for (const n of [1, 3, 7, raw.length]) {
+      expect(streamInChunks(raw, n).emitted, `chunk size ${n}`).toBe("after summary");
+    }
+  });
+
+  it("tolerates a non-JSON prefix before the object (fences/chatter)", () => {
+    const raw = 'Sure, here: {"v":"jsoc-1","reply":"ok","summary":{}}';
+    expect(streamInChunks(raw, 4).emitted).toBe("ok");
+  });
 });
