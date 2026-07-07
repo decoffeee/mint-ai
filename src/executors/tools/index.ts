@@ -1,11 +1,9 @@
 import { toolApiCall } from "./apicall";
-import { chatModels } from "./chatModels";
 import { toolCheck } from "./check";
 
+// Callable tools resolved by ctx.tools.resolve(name/type). Chat models are NOT
+// tools — they're reached via ctx.models (see chatModels/factory.ts).
 export const tools: any = {
-  chatModels: chatModels,
-  // Dynamic Tools
   "check.default": toolCheck,
-
   apicall: toolApiCall,
 };

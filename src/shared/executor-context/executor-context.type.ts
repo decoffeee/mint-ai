@@ -86,7 +86,7 @@ export interface ExecutorContext {
  * Chat models registry — maps model ID → provider instance
  */
 export interface ChatModelsRegistry {
-  getModel(modelId: string): ChatModel | null;
+  getModel(modelId: string, opts?: { temperature?: number }): ChatModel | null;
   listModels(): string[];
 }
 

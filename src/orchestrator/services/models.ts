@@ -1,15 +1,15 @@
-import { chatModels } from "@/executors/tools/chatModels";
+import { getChatModel, listChatModels } from "@/executors/tools/chatModels";
 import type { ChatModelsRegistry } from "@/shared/executor-context";
 
 /**
- * Real ChatModelsRegistry backed by the LangChain chat-model instances in
- * src/executors/tools/chatModels. Returns the raw model (which also supports
- * .stream); the ChatModel interface is the minimal contract callers rely on.
+ * Real ChatModelsRegistry backed by the chat-model factory. Models are built
+ * lazily and cached per (key, temperature), so a per-node temperature is
+ * honored. Returns the raw LangChain model (which also supports .stream).
  */
 export function createModelsService(): ChatModelsRegistry {
-  const registry = chatModels as Record<string, any>;
   return {
-    getModel: (modelId: string) => registry[modelId] ?? null,
-    listModels: () => Object.keys(registry),
+    getModel: (modelId: string, opts?: { temperature?: number }) =>
+      getChatModel(modelId, opts?.temperature),
+    listModels: () => listChatModels(),
   };
 }

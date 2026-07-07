@@ -191,8 +191,11 @@ export const nodeAIReasoning = async (
       "Executing nodeAIReasoning",
     );
 
-    // 2. Resolve LLM model (via the injected models service)
-    const model: any = ctx.models.getModel(config?.chatModel ?? "");
+    // 2. Resolve LLM model (via the injected models service). Passing
+    //    temperature builds/caches a model variant so it is actually honored.
+    const model: any = ctx.models.getModel(config?.chatModel ?? "", {
+      temperature: config?.temperature,
+    });
     if (!model) {
       return err(
         createExecutorError(

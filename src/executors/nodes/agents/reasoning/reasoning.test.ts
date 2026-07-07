@@ -244,6 +244,26 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     }
   });
 
+  it("passes config.temperature to the model registry (T1.3)", async () => {
+    let capturedOpts: any;
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: {
+        getModel: (_id: string, opts: any) => {
+          capturedOpts = opts;
+          return streamingModelWithUsage(1) as any;
+        },
+        listModels: () => [],
+      },
+    });
+    await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, {
+      chatModel: "mock",
+      temperature: 0.33,
+    });
+    expect(capturedOpts).toEqual({ temperature: 0.33 });
+  });
+
   it("returns a RETRYABLE providerError when the model call fails (T1.5)", async () => {
     const model = {
       stream: async () => {
