@@ -10,6 +10,23 @@ import {
   NodeRouterConfig,
 } from "./nodeRouter.type";
 
+/** Flatten a node's structured output into routable fields: its nested
+ *  `summary` plus its top-level scalar fields. */
+function structuredFields(prev: unknown): Record<string, unknown> {
+  if (!prev || typeof prev !== "object") return {};
+  const obj = prev as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (obj.summary && typeof obj.summary === "object") {
+    Object.assign(out, obj.summary as Record<string, unknown>);
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null || ["string", "number", "boolean"].includes(typeof v)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 /**
  * System Router Node: evaluates session summary against conditions and returns target node.
  *
@@ -56,17 +73,25 @@ export const nodeRouter = async (
     );
   }
 
-  const { sessionId } = parseResult.data;
+  const { sessionId, prevOutput } = parseResult.data;
   const summary = sessionId ? await ctx.memory.getSessionSummary(sessionId) : null;
 
+  // Fields available for routing: the session summary PLUS the previous node's
+  // structured output (its nested `summary` and its top-level scalar fields).
+  // prevOutput wins on key collision (it is the more recent signal).
+  const fields: Record<string, unknown> = {
+    ...(summary ?? {}),
+    ...structuredFields(prevOutput),
+  };
+
   ctx.logger.debug(
-    { event: "router.evaluating", nodeId: ctx.nodeId, sessionId, summary },
+    { event: "router.evaluating", nodeId: ctx.nodeId, sessionId, fields },
     "Evaluating router conditions",
   );
 
   for (const condition of config.conditions) {
     const allMatch = Object.entries(condition.when).every(
-      ([key, value]) => summary?.[key] === value,
+      ([key, value]) => key in fields && String(fields[key]) === value,
     );
     if (allMatch) {
       ctx.logger.info(
