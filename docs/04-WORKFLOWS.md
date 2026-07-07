@@ -55,16 +55,24 @@ interface Edge {
 
 #### 1. system.guardPolicy
 
-Validates input and allows/denies execution.
+Validates input and returns `{ allow, reason }`.
+
+> **As-built (known gap):** the guard currently **ignores `config`** and applies
+> a single hardcoded rule — deny if the message is longer than **200 chars**.
+> The `maxLength`/`denyPatterns`/`allowEmpty` config below is the *intended*
+> shape, not yet honored. Enforcing the guard verdict and reading config are
+> tracked as Phase 0 defect #4 in
+> [decisions/000-phase0-findings.md](decisions/000-phase0-findings.md).
 
 ```typescript
 {
   id: "guard",
   kind: "system.guardPolicy",
   config: {
-    maxLength: 5000,              // Max input length
-    denyPatterns: ["badword"],    // Deny if matches
-    allowEmpty: false             // Reject empty input
+    // NOTE: not yet read by the executor — see the note above.
+    maxLength: 5000,              // Max input length (intended)
+    denyPatterns: ["badword"],    // Deny if matches (intended)
+    allowEmpty: false             // Reject empty input (intended)
   }
 }
 ```
@@ -96,14 +104,18 @@ Validates input and allows/denies execution.
 - If `allow === true` → proceed to successors
 - If `allow === false` → stop workflow
 
-#### 2. system.noop
+#### 2. system.nodeNoop
 
 Pass-through node (no-op). Useful for testing or placeholder nodes.
+
+> **Kind name:** the registry key is `nodeNoop`, so the resolvable kind is
+> `system.nodeNoop` (not `system.noop`). This inconsistency with the other
+> system nodes will be normalized by the flat registry in Phase 2.
 
 ```typescript
 {
   id: "noop",
-  kind: "system.noop"
+  kind: "system.nodeNoop"
 }
 ```
 
@@ -385,9 +397,9 @@ With a **router node**, you can branch based on LLM output:
     },
     {
       id: "route",
-      kind: "agents.router",
+      kind: "system.router",
       config: {
-        // AI decides which path: purchase, support, feedback
+        // Branches on the session summary; emits { target } to pick one edge
       }
     },
     {

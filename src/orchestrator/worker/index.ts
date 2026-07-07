@@ -13,6 +13,7 @@ import {
 import { decideFailure } from "@/orchestrator/worker/failure";
 import { isErr } from "@/shared/result";
 import type { Executor } from "@/shared/executor-context";
+import { envVar } from "@/shared/env";
 
 import "dotenv/config";
 
@@ -81,9 +82,9 @@ function createRuntimeConfig() {
       | "development"
       | "staging"
       | "production",
-    maxTokensPerRun: Number(process.env.VAGENT_MAX_TOKENS_PER_RUN ?? 4000),
-    maxToolIterations: Number(process.env.VAGENT_MAX_TOOL_ITERATIONS ?? 3),
-    defaultTemperature: Number(process.env.VAGENT_DEFAULT_TEMPERATURE ?? 0.7),
+    maxTokensPerRun: Number(envVar("MAX_TOKENS_PER_RUN") ?? 4000),
+    maxToolIterations: Number(envVar("MAX_TOOL_ITERATIONS") ?? 3),
+    defaultTemperature: Number(envVar("DEFAULT_TEMPERATURE") ?? 0.7),
   };
 }
 
@@ -150,7 +151,7 @@ const runsWorker = new Worker(
   },
   {
     connection,
-    concurrency: Number(process.env.VAGENT_WORKER_CONCURRENCY ?? 5),
+    concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 5),
   },
 );
 
@@ -265,7 +266,7 @@ const nodesWorker = new Worker(
   },
   {
     connection,
-    concurrency: Number(process.env.VAGENT_WORKER_CONCURRENCY ?? 10),
+    concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 10),
   },
 );
 

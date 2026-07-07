@@ -1,13 +1,12 @@
 {
-  "name": "vAgent_v2",
+  "name": "mint-ai",
   "version": "1.0.0",
-  "description": "",
+  "description": "Graph-based LLM workflow orchestration runtime",
   "main": "index.js",
   "scripts": {
     "dev": "tsx -r tsconfig-paths/register src/apps/api/index.ts",
-    "dev-api": "tsx -r src/apps/api/index.ts",
-    "dev-worker": "tsx -r src/apps/worker/index.ts",
     "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "redis-start": "brew services start redis",
     "redis-stop": "brew services stop redis"
   },

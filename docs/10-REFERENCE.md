@@ -148,10 +148,13 @@ interface Edge {
 {
   id: "guard",
   kind: "system.guardPolicy",
+  // As-built: config is NOT read yet; the executor hardcodes "deny if message
+  // length > 200". The shape below is intended, not implemented. See
+  // decisions/000-phase0-findings.md (defect #4).
   config: {
-    maxLength?: number;        // Default: 5000
-    denyPatterns?: string[];   // Deny if matches
-    allowEmpty?: boolean;      // Default: false
+    maxLength?: number;        // intended default: 5000
+    denyPatterns?: string[];   // intended
+    allowEmpty?: boolean;      // intended default: false
   }
 }
 ```
@@ -180,14 +183,15 @@ interface Edge {
 
 ---
 
-### system.noop
+### system.nodeNoop
 
-**No-op, pass-through node.**
+**No-op, pass-through node.** (Registry key is `nodeNoop`, so the resolvable
+kind is `system.nodeNoop`; to be normalized in Phase 2.)
 
 ```typescript
 {
   id: "noop",
-  kind: "system.noop"
+  kind: "system.nodeNoop"
 }
 ```
 
@@ -393,10 +397,16 @@ type Executor<I, O, E> = (
 
 ## Executor Registry
 
+> **As-built note:** the registry is currently **nested** (`{ nodes: { system:
+> { nodeNoop, guardPolicy, router }, agents: { reasoning } }, tools, memory }`)
+> and the worker resolves a kind by prefixing `nodes.` and splitting on `.`. The
+> flat, dotted-key map shown below is the **Phase 2 target**; today's kinds are
+> `system.guardPolicy`, `system.nodeNoop`, `system.router`, `agents.reasoning`.
+
 ```typescript
 const executorRegistry = {
   "system.guardPolicy": nodeGuardPolicy,
-  "system.noop": nodeNoop,
+  "system.nodeNoop": nodeNoop,
   "agents.reasoning": nodeAIReasoning,
   "tools.apicall": toolApiCall,
   // ... more executors

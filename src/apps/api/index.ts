@@ -4,6 +4,7 @@ import { routeV1 } from "./routes/v1";
 import authPlugin from "./plugins/auth";
 //plugins
 import { registerSecurity } from "./plugins/security";
+import { envVar } from "@/shared/env";
 
 import "dotenv/config";
 import "@/orchestrator/worker/index";
@@ -53,7 +54,7 @@ async function main() {
 
   app.addHook("onSend", (req, reply, payload, next) => {
     const corsOrigins =
-      process.env.VAGENT_CORS_ORIGINS || "http://localhost:3000";
+      envVar("CORS_ORIGINS") || "http://localhost:3000";
 
     if (corsOrigins === "*") {
       reply.header("Access-Control-Allow-Origin", "*");
@@ -78,7 +79,7 @@ async function main() {
   await routeV1.runs.testApi(app);
 
   // ? Server startup configuration (port from env or fallback to 3000)
-  const port = Number(process.env.VAGENT_PORT) || 3000;
+  const port = Number(envVar("PORT")) || 3000;
 
   try {
     // ? Start listening on all interfaces (0.0.0.0)

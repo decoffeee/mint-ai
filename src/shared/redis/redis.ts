@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 import { logger } from "@/shared/logging";
+import { envVar } from "@/shared/env";
 import "dotenv/config";
 
 let redisClient: Redis | null = null;
@@ -11,8 +12,8 @@ let redisSubscriber: Redis | null = null;
  */
 export function getRedisSubscriber(): Redis {
   if (!redisSubscriber) {
-    const url = process.env.VAGENT_REDIS_URL;
-    if (!url) throw new Error("Missing env: VAGENT_REDIS_URL");
+    const url = envVar("REDIS_URL");
+    if (!url) throw new Error("Missing env: MINT_REDIS_URL");
 
     redisSubscriber = new Redis(url);
 
@@ -37,9 +38,9 @@ export function getRedisSubscriber(): Redis {
  */
 export function getRedisClient(): Redis {
   if (!redisClient) {
-    const url = process.env.VAGENT_REDIS_URL;
+    const url = envVar("REDIS_URL");
     if (!url) {
-      throw new Error("Missing env: VAGENT_REDIS_URL");
+      throw new Error("Missing env: MINT_REDIS_URL");
     }
 
     redisClient = new Redis(url, {

@@ -1,14 +1,17 @@
-# sAgent v2 – AI-First Workflow Orchestration
+# mint-ai – AI-First Workflow Orchestration
 
-> A stateless Node.js microservice for executing graph-based AI workflows with LLM reasoning, tool invocation, and real-time streaming.
+> A Node.js microservice for executing graph-based AI workflows with LLM reasoning, tool invocation, and real-time streaming.
+>
+> **Naming:** the project standardized on **mint-ai** (formerly "sAgent v2" / `vAgent_v2`). Config env vars are moving from the `VAGENT_*` prefix to `MINT_*`; the old `VAGENT_*` names still work as a fallback (see [Environment Variables](#-environment-variables)).
 
 ## 🚀 Quick Start
 
 ```bash
 # 1. Setup
-npm install
-cp .env.example .env
-# Edit .env: add DEEPSEEK_API_KEY
+pnpm install
+# Create .env with at least:
+#   MINT_REDIS_URL=redis://localhost:6379
+#   DEEPSEEK_API_KEY=sk-...
 
 # 2. Start Redis
 npm run redis-start
@@ -16,34 +19,38 @@ npm run redis-start
 # 3. Start server
 npm run dev
 
-# 4. Test
+# 4. Test (note: the message goes inside `input`)
 curl -X POST http://localhost:3000/v1/runs/chat \
-  -d '{"sessionId":"test","message":"Hi!"}'
+  -H "Content-Type: application/json" \
+  -d '{"sessionId":"test","input":{"message":"Hi!"}}'
 ```
 
 **Response:**
 
 ```json
 {
+  "runId": "…",
   "reply": "Hello! How can I help you today?",
-  "sessionId": "test"
+  "summary": {}
 }
 ```
 
 ## 📚 Documentation
 
-| Document                                                 | Purpose                        |
-| -------------------------------------------------------- | ------------------------------ |
-| **[QUICK_START.md](QUICK_START.md)**                     | 5-minute setup & cheat sheet   |
-| **[USAGE_GUIDE.md](USAGE_GUIDE.md)**                     | Complete API & usage reference |
-| **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** | Architecture & system design   |
-| **[docs/EXECUTOR_PATTERN.md](docs/EXECUTOR_PATTERN.md)** | Building custom executors      |
-| **[ENV_SETUP_GUIDE.md](ENV_SETUP_GUIDE.md)**             | Environment configuration      |
-| **[.env.example](.env.example)**                         | All environment variables      |
+| Document                                                | Purpose                              |
+| ------------------------------------------------------- | ------------------------------------ |
+| **[docs/00-INDEX.md](docs/00-INDEX.md)**                | Navigation hub, role-based guides    |
+| **[docs/01-OVERVIEW.md](docs/01-OVERVIEW.md)**          | What mint-ai is & key concepts       |
+| **[docs/02-GETTING-STARTED.md](docs/02-GETTING-STARTED.md)** | Setup, run locally, test        |
+| **[docs/03-ARCHITECTURE.md](docs/03-ARCHITECTURE.md)**  | System design & data flows           |
+| **[docs/04-WORKFLOWS.md](docs/04-WORKFLOWS.md)**        | Creating workflows                   |
+| **[docs/05-EXECUTORS.md](docs/05-EXECUTORS.md)**        | Building executors                   |
+| **[docs/SYSTEM-INTERNALS.md](docs/SYSTEM-INTERNALS.md)** | As-built internals & known gaps      |
+| **[docs/decisions/](docs/decisions/)**                  | Architecture decision records        |
 
-## 🎯 What Is sAgent?
+## 🎯 What Is mint-ai?
 
-**sAgent v2** is a production-ready platform for orchestrating **AI-first workflows**:
+**mint-ai** is a platform for orchestrating **AI-first workflows**:
 
 - **Graph-based execution** – Define workflows as directed graphs of nodes
 - **LLM reasoning** – Integrate DeepSeek, OpenAI, or Claude
@@ -81,13 +88,16 @@ Single workflow execution with:
 
 ## 🔌 API Reference
 
-| Endpoint                 | Method | Purpose             |
-| ------------------------ | ------ | ------------------- |
-| `/v1/runs`               | POST   | Enqueue workflow    |
-| `/v1/runs/:runId/stream` | GET    | Stream events (SSE) |
-| `/v1/runs/chat`          | POST   | Synchronous chat    |
-| `/v1/runs/:runId`        | GET    | Get run status      |
-| `/v1/health`             | GET    | Health check        |
+| Endpoint                 | Method | Purpose                          |
+| ------------------------ | ------ | -------------------------------- |
+| `/v1/runs`               | POST   | Enqueue workflow (returns runId) |
+| `/v1/runs/:runId/stream` | GET    | Stream events (SSE)              |
+| `/v1/runs/chat`          | POST   | Synchronous chat (joker.chatbot) |
+| `/v1/healthz`            | GET    | Health check                     |
+
+> `GET /v1/runs/:runId` (run status) is **not implemented yet** — runs are not
+> persisted. It arrives with the durable spine (see
+> [docs/decisions/001-durable-spine.md](docs/decisions/001-durable-spine.md)).
 
 ### Example: Enqueue a Workflow
 
@@ -137,18 +147,22 @@ curl -N http://localhost:3000/v1/runs/run-abc-123/stream
 
 ## 🔧 Environment Variables
 
+> Config vars use the `MINT_*` prefix; the legacy `VAGENT_*` names still work as
+> a fallback (resolved by `src/shared/env/index.ts`). New names take precedence.
+
 **Required:**
 
-- `DEEPSEEK_API_KEY` – LLM API key
+- `MINT_REDIS_URL` – Redis connection (e.g. `redis://localhost:6379`)
+- `DEEPSEEK_API_KEY` – LLM API key (add `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` to use those providers)
 
 **Recommended:**
 
-- `VAGENT_PORT` – Server port (default: 3000)
-- `VAGENT_REDIS_URL` – Redis connection (default: redis://localhost:6379)
+- `MINT_PORT` – Server port (default: 3000)
+- `MINT_WORKER_CONCURRENCY` – Worker concurrency
+- `MINT_MEMORY_MAX_MESSAGES` – Messages retained per session (default: 20)
+- `MINT_MEMORY_TTL_SECONDS` – Session TTL in seconds (default: 3600)
 - `NODE_ENV` – Environment (default: development)
 - `LOG_LEVEL` – Logging level (default: info)
-
-See [.env.example](.env.example) for all 40+ variables.
 
 ## 🚀 Common Patterns
 
@@ -157,11 +171,11 @@ See [.env.example](.env.example) for all 40+ variables.
 ```bash
 # Turn 1
 curl -X POST http://localhost:3000/v1/runs/chat \
-  -d '{"sessionId":"alice","message":"What is AI?"}'
+  -d '{"sessionId":"alice","input":{"message":"What is AI?"}}'
 
 # Turn 2 (context preserved)
 curl -X POST http://localhost:3000/v1/runs/chat \
-  -d '{"sessionId":"alice","message":"How does it work?"}'
+  -d '{"sessionId":"alice","input":{"message":"How does it work?"}}'
 ```
 
 ### Real-Time Streaming
@@ -211,14 +225,14 @@ guard.policy ──> agents.reasoning (with tools: createBusinessRecord)
 ### Health Check
 
 ```bash
-curl http://localhost:3000/v1/health
+curl http://localhost:3000/v1/healthz
 ```
 
 ### Simple Test
 
 ```bash
 curl -X POST http://localhost:3000/v1/runs/chat \
-  -d '{"sessionId":"test","message":"Hi!"}'
+  -d '{"sessionId":"test","input":{"message":"Hi!"}}'
 ```
 
 ### With Logs
@@ -244,7 +258,7 @@ LOG_LEVEL=debug npm run dev
 - ✅ API token support
 - ✅ Structured logging with redaction
 
-See [ENV_SETUP_GUIDE.md](ENV_SETUP_GUIDE.md) for production security practices.
+See [docs/09-DEPLOYMENT.md](docs/09-DEPLOYMENT.md) for production security practices.
 
 ## 📈 Performance
 
@@ -272,25 +286,23 @@ See deployment docs (coming soon).
 
 ```bash
 # Multiple workers on same Redis
-VAGENT_WORKER_CONCURRENCY=16 npm run dev
+MINT_WORKER_CONCURRENCY=16 npm run dev
 ```
 
 ## 🤝 Contributing
 
-See [docs/EXECUTOR_PATTERN.md](docs/EXECUTOR_PATTERN.md) to:
-
-- Implement custom executors
-- Add new node types
-- Create custom workflows
-
-Follow standards in [docs/rules.md](docs/rules.md).
+See [docs/05-EXECUTORS.md](docs/05-EXECUTORS.md) to implement custom executors
+and node types, and [docs/04-WORKFLOWS.md](docs/04-WORKFLOWS.md) to create
+workflows. As-built internals and known gaps are tracked in
+[docs/SYSTEM-INTERNALS.md](docs/SYSTEM-INTERNALS.md); design decisions live in
+[docs/decisions/](docs/decisions/).
 
 ## 📚 Learning Path
 
-1. **New users:** Start with [QUICK_START.md](QUICK_START.md)
-2. **API reference:** See [USAGE_GUIDE.md](USAGE_GUIDE.md)
-3. **Architecture:** Read [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)
-4. **Building:** Check [docs/EXECUTOR_PATTERN.md](docs/EXECUTOR_PATTERN.md)
+1. **New users:** [docs/02-GETTING-STARTED.md](docs/02-GETTING-STARTED.md)
+2. **Architecture:** [docs/03-ARCHITECTURE.md](docs/03-ARCHITECTURE.md)
+3. **API reference:** [docs/10-REFERENCE.md](docs/10-REFERENCE.md)
+4. **Building executors:** [docs/05-EXECUTORS.md](docs/05-EXECUTORS.md)
 
 ## 🐛 Troubleshooting
 
@@ -310,36 +322,25 @@ redis-cli ping  # Should return PONG
 **Port already in use?**
 
 ```bash
-VAGENT_PORT=3001 npm run dev
+MINT_PORT=3001 npm run dev
 ```
 
-See [USAGE_GUIDE.md#troubleshooting](USAGE_GUIDE.md#troubleshooting) for more.
+See [docs/08-OBSERVABILITY.md](docs/08-OBSERVABILITY.md) for more.
 
-## 📞 Support
+## 📞 Where to look
 
-- 📖 **Docs:** [USAGE_GUIDE.md](USAGE_GUIDE.md)
-- ⚙️ **Setup:** [ENV_SETUP_GUIDE.md](ENV_SETUP_GUIDE.md)
-- 🏗️ **Architecture:** [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)
-- 🛠️ **Development:** [docs/EXECUTOR_PATTERN.md](docs/EXECUTOR_PATTERN.md)
-- ❓ **FAQ:** [USAGE_GUIDE.md#troubleshooting](USAGE_GUIDE.md#troubleshooting)
+- 📖 **Docs hub:** [docs/00-INDEX.md](docs/00-INDEX.md)
+- 🏗️ **Architecture:** [docs/03-ARCHITECTURE.md](docs/03-ARCHITECTURE.md)
+- 🛠️ **Executors:** [docs/05-EXECUTORS.md](docs/05-EXECUTORS.md)
+- 🔎 **Internals & gaps:** [docs/SYSTEM-INTERNALS.md](docs/SYSTEM-INTERNALS.md)
 
 ## 📝 License
 
 (License details to be added)
 
-## 🎉 Quick Links
-
-- [5-Minute Quick Start](QUICK_START.md)
-- [Complete Usage Guide](USAGE_GUIDE.md)
-- [Environment Setup](ENV_SETUP_GUIDE.md)
-- [API Reference](USAGE_GUIDE.md#api-reference)
-- [Examples](USAGE_GUIDE.md#examples)
-- [Troubleshooting](USAGE_GUIDE.md#troubleshooting)
-
 ---
 
-**Status:** Production Ready ✅
-**Last Updated:** 2025-01-13
+**Status:** In active development
 **Version:** 2.0
 
-Get started with [QUICK_START.md](QUICK_START.md) → [USAGE_GUIDE.md](USAGE_GUIDE.md) → [docs/](docs/)
+Start at [docs/00-INDEX.md](docs/00-INDEX.md) → [docs/02-GETTING-STARTED.md](docs/02-GETTING-STARTED.md).

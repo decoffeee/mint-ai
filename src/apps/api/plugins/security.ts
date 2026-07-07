@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyPluginCallback } from "fastify";
+import { envVar } from "@/shared/env";
 import "dotenv/config";
 
 /**
@@ -11,12 +12,12 @@ export const securityPlugin: FastifyPluginCallback = (app, _opts, done) => {
     next();
   });
 
-  const raw = process.env.VAGENT_CORS_ORIGINS ?? "";
+  const raw = envVar("CORS_ORIGINS") ?? "";
   const allowList = raw
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const allowNull = process.env.VAGENT_CORS_ALLOW_NULL === "1";
+  const allowNull = envVar("CORS_ALLOW_NULL") === "1";
 
   function isAllowed(originHeader: string | undefined) {
     if (!originHeader) return false;

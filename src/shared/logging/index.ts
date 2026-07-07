@@ -1,5 +1,6 @@
 // src/shared/logging.ts
 import pino from "pino";
+import { envVar } from "@/shared/env";
 import "dotenv/config";
 
 const transport =
@@ -7,7 +8,7 @@ const transport =
     ? pino.transport({
         target: "pino/file",
         options: {
-          destination: `${process.env.VAGENT_LOG_PATH || "./logs"}/app.log`,
+          destination: `${envVar("LOG_PATH") || "./logs"}/app.log`,
           mkdir: true, // auto-create logs dir
         },
       })
