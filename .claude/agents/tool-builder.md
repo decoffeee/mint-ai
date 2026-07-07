@@ -35,11 +35,9 @@ shape and the DummyJSON examples in `src/workflows/momo/salesbot/index.ts`.
 
 Known limits you MUST respect (see `.claude/docs/gotchas.md`):
 - `${{fromAI(x)}}` only resolves if `config.schema` declares field `x`.
-- URL-substituted values are NOT URL-encoded — keep `fromAI` values simple.
 - `zodSchemaRebuilder` only supports flat string/number/boolean fields.
-- Only GET and POST truly work; **PUT/PATCH/DELETE currently execute as POST**
-  (apiDispatch stubs). Do not claim a DELETE tool works — flag it or fix
-  `src/shared/helpers/apiDispatch/index.ts` first.
+- All of GET/POST/PUT/PATCH/DELETE work (each sends its own verb); URL-embedded
+  `${{fromAI}}` values are URL-encoded.
 
 ## B) Custom tool handler (when apicall isn't enough)
 A new executor under `src/executors/tools/<name>/` following the SAME executor

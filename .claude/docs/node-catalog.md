@@ -22,15 +22,18 @@ Registered `nodes.agents.reasoning`.
 - Output: `{ reply: string, summary?: Record<string,string> }`
 - Config:
   - `chatModel` (string, required): a key in the chatModels registry —
-    `deepseek.chat`, `deepseek.reasoner` (aliases deepseek.chat), `claude.sonnet`,
+    `deepseek.chat`, `deepseek.reasoner` (real reasoner model), `claude.sonnet`,
     `claude.opus`, `claude.haiku`, `openai.gpt4o`, `openai.gpt4o-mini`.
   - `systemPrompt` (string): persona/instructions.
   - `dependencies` (string[]): hint listing essential session-summary keys.
-  - `temperature` (number): ⚠️ **no-op** (models use their constructor value).
+  - `temperature` (number): honored — a model variant is built/cached at that
+    temperature (chatModels factory).
+  - `maxTokensPerRun` (via env/RuntimeConfig): enforced — the run fails with
+    `TOKEN_BUDGET_EXCEEDED` if exceeded; `runs.tokens_used` reflects real usage.
   - `tools` (array): apicall/custom tool declarations (see `/create-tool`).
-  - `outputSchema` (JSON descriptor): ⚠️ **currently unreliable** — the JSOC
-    prompt is always injected, so the model emits JSOC and a custom schema
-    typically fails validation. Prefer the default JSOC `{reply, summary}`.
+  - `outputSchema` (JSON descriptor): supported — the model is instructed with a
+    prompt derived from the schema. Note `zodSchemaRebuilder` only validates flat
+    string/number/boolean fields (others become `z.any()`); JSOC is the default.
 
 ### `system.router`
 Branch selector. Registered `nodes.system.router`.
@@ -52,9 +55,10 @@ Resolved by `ctx.tools.resolve(name) ?? ctx.tools.resolve(type)`.
 
 ### `apicall`  (the generic HTTP tool — `tools.apicall`)
 Declared per-tool in reasoning config; see `/create-tool` for the full shape.
-- Supports GET/POST fully. ⚠️ PUT/PATCH/DELETE currently execute as POST.
+- Supports GET/POST/PUT/PATCH/DELETE (each sends its own verb; an unsupported
+  method returns CONFIG_ERROR).
 - `${{fromAI(key)}}` URL/field templating needs `config.schema` to declare `key`;
-  values are NOT URL-encoded; schema supports flat string/number/boolean only.
+  values in the URL are URL-encoded; schema supports flat string/number/boolean only.
 - `dataKey` optionally plucks a field from the JSON response.
 
 ### `check.default`  (`tools.check`)

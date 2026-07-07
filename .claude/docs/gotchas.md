@@ -18,46 +18,41 @@ worker only advances when it did, and `startNode` never reopens a completed node
 Multi-branch and router graphs are safe (including under multiple worker
 processes / horizontal scaling).
 
+## ✅ Fixed in Tier 1 (was silent-wrong; now correct + tested)
+
+- **Custom `outputSchema` works.** The reasoning node instructs the model with a
+  prompt derived from the resolved schema (`describeOutputSchema`) — JSOC only by
+  default. A custom `outputSchema` is now communicated and validated.
+- **PUT/PATCH/DELETE really use their verb** (`apiDispatch` implements them;
+  apicall returns CONFIG_ERROR for an unsupported method — no silent POST).
+- **`config.temperature` is honored** via the lazy chatModels factory
+  (`chatModels/factory.ts`, cached per (key, temperature)). `deepseek.reasoner`
+  now uses the reasoner model, and importing the registry no longer needs keys.
+- **Token metrics are real.** Reasoning calls `ctx.metrics.recordTokens` from
+  `usage_metadata`; `runs.tokens_used` is populated and `maxTokensPerRun` is
+  enforced (`TOKEN_BUDGET_EXCEEDED`).
+- **`${{fromAI}}` values are URL-encoded** when substituted into the url (still
+  needs `config.schema` to declare the field).
+- **LLM/network failures are retryable** — reasoning maps model throws to
+  `providerError` so a transient outage is retried.
+
 ## 🔴 Correctness bugs (real; still open)
 
 ### Reconciler only heals `queued` runs
 `src/orchestrator/reconciler/index.ts` — it re-enqueues runs stuck in `queued`,
 but a crash between `markRunning` (→ `running`) and the entry enqueue, or a lost
 mid-graph node job, leaves a `running` run with no job that is never healed →
-permanent hang.
+permanent hang. (Tier 2.)
 
-### Custom `outputSchema` on reasoning doesn't work
-`src/executors/nodes/agents/reasoning/index.ts` — the JSOC prompt
-(`parseJsoc.prompt`) is appended to the system prompt unconditionally, so the
-model always emits JSOC. A configured custom `outputSchema` then fails validation
-(model didn't produce that shape) → repair → non-retryable failure. Use the
-default JSOC `{reply, summary}`. To really support custom schemas, drive the
-prompt from the resolved schema instead of hardcoding JSOC.
+## 🟠 Silently-wrong behavior (still open)
 
-## 🟠 Silently-wrong behavior
-
-- **PUT/PATCH/DELETE apicall tools run as POST.** `src/shared/helpers/apiDispatch/index.ts`
-  — `put`/`patch`/`delete` are `() => {}` stubs; `apicall` falls back to POST.
-  Only GET/POST are real.
-- **`config.temperature` is a no-op.** LangChain providers use the constructor
-  temperature (set in `src/executors/tools/chatModels/*`), not the invoke
-  call-option the reasoning node passes. Change it on the model instance.
-- **Token metrics are unwired.** No executor calls `ctx.metrics.recordTokens`;
-  `runs.tokens_used` is always 0; `maxTokensPerRun` is never enforced. The
-  comment in `services/metrics.ts` claiming enforcement is false.
-- **`${{fromAI(x)}}` needs a schema and isn't URL-encoded.** Only resolves when
-  the tool's `config.schema` declares `x`; the substituted value goes into the
-  URL raw. Keep values simple; a plain DynamicTool (no schema) gets `{input}`, so
-  `fromAI(x)` yields `""`.
 - **Streaming emits raw JSOC JSON tokens.** The no-tools path streams the model's
   JSON output token-by-token to SSE `token` events, so a client sees
   `{"v":"jsoc-1","reply":"...` not clean text. Clean `reply` is only extracted
   after the stream.
 - **`zodSchemaRebuilder` under-validates.** Only flat string/number/boolean;
-  anything else becomes `z.any()` and extra keys are stripped, not rejected.
-- **Reasoning wraps LLM/network errors as non-retryable.** Its catch-all returns
-  `INTERNAL_ERROR` (retryable:false), so a transient provider outage is NOT
-  retried. Prefer returning `providerError(...)` (retryable) for model failures.
+  anything else becomes `z.any()` and extra keys are stripped, not rejected
+  (affects tool arg schemas and custom outputSchema field types).
 
 ## 🟡 Naming & wiring traps
 - Edges are **`{ from, to }`**, never `{ source, target }`.

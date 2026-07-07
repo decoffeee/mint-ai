@@ -34,8 +34,8 @@ new node/tool when nothing existing fits.
   before dispatch, so a node with ≥2 plain successors completes correctly (all
   branches run; `run.completed` fires once at the end). There is no join/barrier
   node, so each branch runs independently to a leaf.
-- `config.temperature` on a node is a no-op (models use their constructor
-  value) — don't promise per-node temperature control.
+- `config.temperature` is honored per node (a model variant is cached at that
+  temperature). `config.outputSchema` works too (JSOC is the default).
 
 ## Definition of done
 - New file `src/workflows/<name>/index.ts` (+ `prompt.ts` for long prompts) and

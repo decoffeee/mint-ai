@@ -28,13 +28,13 @@ first with file:line and a concrete trigger.
 - Uses `system.nodeNoop` (correct) not `system.noop` (unresolvable)?
 
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
-- Custom `outputSchema` on reasoning is not communicated to the model (JSOC
-  prompt always appended) → validation fails.
-- Token metrics are unwired (`tokens_used` always 0); `config.temperature` is a
-  no-op; PUT/PATCH/DELETE apicall tools run as POST; `${{fromAI}}` needs
-  `config.schema` and isn't URL-encoded.
+- Reconciler only heals `queued` runs, not `running` ones orphaned by a crash.
+- Streaming (no-tools) emits raw JSOC JSON tokens over SSE, not clean text.
+- `zodSchemaRebuilder` degrades non-primitive fields to `z.any()` (tool arg
+  schemas + custom outputSchema field types).
 - Sync endpoints (/chat,/deepseek,/onboarding) can miss `run.completed`
   (subscribe not awaited, no replay); `/onboarding` has no timeout.
+- `${{fromAI}}` still needs `config.schema` to declare the field.
 
 ## Verification, not just reading
 - Run `npm run typecheck` and `npm test`.

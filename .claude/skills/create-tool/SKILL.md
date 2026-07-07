@@ -20,7 +20,7 @@ tools: [
     type: "apicall",                       // resolves to executorRegistry.tools.apicall
     description: "Fetch a user by id. Call when the user asks about an account.",
     config: {
-      method: "GET",                       // GET/POST work; PUT/PATCH/DELETE run as POST (bug)
+      method: "GET",                       // GET/POST/PUT/PATCH/DELETE all send their own verb
       url: "https://api.example.com/users/${{fromAI(userId)}}",
       schema: {                            // REQUIRED so ${{fromAI(userId)}} resolves
         type: "object",
@@ -41,8 +41,7 @@ tools: [
 Rules & known limits (see `.claude/docs/gotchas.md`):
 - `${{fromAI(x)}}` resolves ONLY if `config.schema` declares field `x`. Without a
   schema the tool is a plain DynamicTool whose arg is `{ input }`, so `fromAI`
-  yields `""`.
-- Interpolated URL values are NOT URL-encoded — keep them simple ids/slugs.
+  yields `""`. URL-embedded values are URL-encoded automatically.
 - `schema` supports flat `string`/`number`/`boolean` only (zodSchemaRebuilder).
 - Write a strong `description` — the model decides when to call based on it.
 - Test example URLs against `https://dummyjson.com/*` (used by shipped workflows).
