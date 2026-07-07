@@ -36,13 +36,19 @@ processes / horizontal scaling).
 - **LLM/network failures are retryable** — reasoning maps model throws to
   `providerError` so a transient outage is retried.
 
-## 🔴 Correctness bugs (real; still open)
+## ✅ Fixed in Tier 2 (was permanent-hang; now healed + tested)
 
-### Reconciler only heals `queued` runs
-`src/orchestrator/reconciler/index.ts` — it re-enqueues runs stuck in `queued`,
-but a crash between `markRunning` (→ `running`) and the entry enqueue, or a lost
-mid-graph node job, leaves a `running` run with no job that is never healed →
-permanent hang. (Tier 2.)
+- **The reconciler now heals orphaned `running` runs**, not just `queued` ones
+  (`src/orchestrator/reconciler/index.ts`). `reconcileRunningRuns` finds
+  `running` runs with **no live BullMQ job**, recomputes the resume frontier
+  from durable `run_nodes` + the graph (`computeResumeFrontier`) — a fresh run's
+  entry, an interrupted `running`/`failed` node, or a completed node's
+  un-started successor (lost enqueue) — rebuilds the Redis `pending`/`visited`
+  counters to match, and re-enqueues the frontier. A fully-completed run whose
+  final completion was lost is force-completed. It only acts when nothing is in
+  flight, so it never races real work (and BullMQ's own stalled-job redelivery
+  still covers jobs that *were* picked up). Proven end-to-end through the real
+  worker in `reconciler-e2e.test.ts`.
 
 ## 🟠 Silently-wrong behavior (still open)
 
