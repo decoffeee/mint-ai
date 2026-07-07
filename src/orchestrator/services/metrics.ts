@@ -3,10 +3,10 @@ import { addTokens, getRun } from "@/shared/runState";
 import { logger } from "@/shared/logging";
 
 /**
- * Real MetricsCollector. Token usage is persisted to runs.tokens_used (the
- * durable per-run total, enforced by the reasoning node against
- * config.maxTokensPerRun). Other signals are logged; richer metrics land in
- * Phase 5 observability.
+ * Real MetricsCollector. Token usage is persisted to runs.tokens_used by
+ * recordTokens (called from the reasoning node after each model call), and the
+ * reasoning node enforces config.maxTokensPerRun against getRunTokenCount +
+ * its local tally. Other signals are logged; richer metrics land in Phase 5.
  */
 export function createMetricsService(): MetricsCollector {
   return {

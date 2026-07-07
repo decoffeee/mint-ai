@@ -335,9 +335,30 @@ export const nodeAIReasoning = async (
         );
       }
     };
-    // Wrapper the extractor uses for its repair invoke (same retryable mapping).
+    // Record token usage from a model result to the run's durable total, and
+    // keep a local running tally for budget enforcement.
+    const maxTokens = ctx.config.maxTokensPerRun;
+    let runTokens = maxTokens ? await ctx.metrics.getRunTokenCount(ctx.runId) : 0;
+    const recordUsage = (r: any) => {
+      const u = r?.usage_metadata;
+      if (u && typeof u.total_tokens === "number") {
+        ctx.metrics.recordTokens(ctx.runId, {
+          input: u.input_tokens ?? 0,
+          output: u.output_tokens ?? 0,
+          total: u.total_tokens,
+        });
+        runTokens += u.total_tokens;
+      }
+    };
+
+    // Wrapper the extractor uses for its repair invoke (same retryable mapping
+    // + token metering).
     const wrappedModel = {
-      invoke: (m: any, o?: any) => callModel(() => model.invoke(m, o)),
+      invoke: async (m: any, o?: any) => {
+        const r = await callModel(() => model.invoke(m, o));
+        recordUsage(r);
+        return r;
+      },
     };
 
     // 8. LLM reasoning — stream tokens when no tools, invoke when tools present
@@ -346,6 +367,7 @@ export const nodeAIReasoning = async (
 
     if (!hasTools && ctx.emitEvent) {
       let fullContent = "";
+      let streamUsage: any;
       const stream: any = await callModel(() =>
         model.stream(messages, {
           temperature: config?.temperature ?? 0.7,
@@ -357,8 +379,10 @@ export const nodeAIReasoning = async (
           fullContent += token;
           ctx.emitEvent("token", { content: token });
         }
+        if ((chunk as any)?.usage_metadata) streamUsage = (chunk as any).usage_metadata;
       }
-      result = { content: fullContent };
+      result = { content: fullContent, usage_metadata: streamUsage };
+      recordUsage(result);
     } else {
       result = await callModel(() =>
         model.invoke(messages, {
@@ -366,6 +390,7 @@ export const nodeAIReasoning = async (
           tools: hydratedTools,
         }),
       );
+      recordUsage(result);
     }
 
     let maxToolLoops = config?.tools?.length
@@ -411,6 +436,7 @@ export const nodeAIReasoning = async (
           tools: hydratedTools,
         }),
       );
+      recordUsage(result);
     }
 
     // 9. Extract & validate structured output against the schema resolved above
@@ -436,6 +462,17 @@ export const nodeAIReasoning = async (
         validationError(
           `Model output did not satisfy the output schema after repair: ${extracted.error}`,
           { nodeId: ctx.nodeId },
+        ),
+      );
+    }
+
+    // Enforce the per-run token budget (bounded by the tool-loop cap upstream).
+    if (maxTokens && runTokens > maxTokens) {
+      return err(
+        createExecutorError(
+          "TOKEN_BUDGET_EXCEEDED",
+          `Run exceeded token budget: ${runTokens} > ${maxTokens} tokens`,
+          { nodeId: ctx.nodeId, retryable: false },
         ),
       );
     }

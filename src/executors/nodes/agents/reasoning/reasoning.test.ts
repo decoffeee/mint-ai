@@ -186,6 +186,64 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     expect(systemText).not.toContain("jsoc-1"); // JSOC prompt is NOT injected
   });
 
+  const JSOC = '{"v":"jsoc-1","reply":"ok","summary":{"phase":"p","intent":"i"}}';
+
+  function streamingModelWithUsage(totalTokens: number) {
+    return {
+      stream: async function* () {
+        yield {
+          content: JSOC,
+          usage_metadata: { input_tokens: 1, output_tokens: 2, total_tokens: totalTokens },
+        };
+      },
+      invoke: async () => ({ content: JSOC }),
+    };
+  }
+
+  it("records token usage to metrics (T1.2)", async () => {
+    const recorded: Array<{ runId: string; total: number }> = [];
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      runId: "run-1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => streamingModelWithUsage(15) as any, listModels: () => [] },
+      metrics: {
+        recordTokens: (runId: string, t: any) => recorded.push({ runId, total: t.total }),
+        getRunTokenCount: async () => 0,
+        recordExecutorSuccess: () => {},
+        recordExecutorError: () => {},
+        recordToolCall: () => {},
+        getQueueDepth: async () => 0,
+      } as any,
+    });
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, { chatModel: "mock" });
+    expect(isOk(res)).toBe(true);
+    expect(recorded).toContainEqual({ runId: "run-1", total: 15 });
+  });
+
+  it("fails non-retryably when the run token budget is exceeded (T1.2)", async () => {
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      runId: "run-2",
+      config: { nodeEnv: "development", maxToolLoops: 3, maxTokensPerRun: 10 },
+      models: { getModel: () => streamingModelWithUsage(15) as any, listModels: () => [] },
+      metrics: {
+        recordTokens: () => {},
+        getRunTokenCount: async () => 0,
+        recordExecutorSuccess: () => {},
+        recordExecutorError: () => {},
+        recordToolCall: () => {},
+        getQueueDepth: async () => 0,
+      } as any,
+    });
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, { chatModel: "mock" });
+    expect(isErr(res)).toBe(true);
+    if (isErr(res)) {
+      expect(res.error.code).toBe("TOKEN_BUDGET_EXCEEDED");
+      expect(res.error.retryable).toBe(false);
+    }
+  });
+
   it("returns a RETRYABLE providerError when the model call fails (T1.5)", async () => {
     const model = {
       stream: async () => {
