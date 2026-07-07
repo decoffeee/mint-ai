@@ -12,6 +12,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Integration tests share one Redis + Postgres; run files serially so they
+    // don't contend (e.g. one file obliterating a queue another is using).
+    fileParallelism: false,
     // Default local Redis for integration tests; override by exporting the
     // real value before running. Pure unit tests must not depend on this.
     // Dummy provider keys let modules that eagerly construct LangChain chat

@@ -3,11 +3,14 @@ import { reconcileStuckRuns } from "./index";
 import { createRun } from "@/shared/runState";
 import { runsQueue } from "@/orchestrator/queue";
 import { getRedisClient } from "@/shared/redis/redis";
-import { closeDb } from "@/db";
+import { getDb, closeDb } from "@/db";
 
 describe("reconcileStuckRuns", () => {
   beforeAll(async () => {
     await runsQueue.obliterate({ force: true }).catch(() => {});
+    // Deterministic starting point: remove any leftover `queued` runs (from
+    // other tests / prior runs) so this test's sweep only sees its own run.
+    await getDb().deleteFrom("runs").where("status", "=", "queued").execute();
   });
 
   afterAll(async () => {
