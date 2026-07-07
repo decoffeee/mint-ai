@@ -32,10 +32,11 @@ async function handleStream(
     }
   };
 
-  // Subscribe live first; buffer until replay is done.
+  // Subscribe live first; buffer until replay is done. Await the SUBSCRIBE so no
+  // event published during the replay window is dropped before the buffer exists.
   let replaying = true;
   const buffered: Array<{ runId: string; type: string; data?: unknown; seq?: number }> = [];
-  const unsubscribe = eventBus.subscribe(runId, (ev) => {
+  const unsubscribe = await eventBus.subscribeAndWait(runId, (ev) => {
     if (replaying) buffered.push(ev);
     else send(ev);
   });

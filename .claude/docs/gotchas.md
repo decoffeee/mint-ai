@@ -80,15 +80,15 @@ processes / horizontal scaling).
 - **Tools/memory are not node kinds.** `tools.apicall`, `memory.session.fetch/update`
   can't be used in `nodes[].kind` — the resolver only walks `nodes`.
 - **BullMQ job ids cannot contain `:`** — use `__` (e.g. `runId__nodeId`).
-- `"INVALID_OUTPUT"` is used as an error code but isn't in the `ExecutorErrorCode`
-  union (survives via `| string`). Prefer `validationError()`.
+- `"INVALID_OUTPUT"` is now a declared `ExecutorErrorCode` (non-retryable,
+  distinct from `INVALID_INPUT`) — use it for output-schema failures.
 
 ## 🟡 API / endpoint issues
 - Sync endpoints (`/chat`, `/deepseek`, `/onboarding`) are fixed — see
-  `awaitRunOutcome` under "Fixed" above. `eventBus.subscribe` (plain) still
-  doesn't await SUBSCRIBE; use `subscribeAndWait` when a missed event matters.
-  The SSE `/stream` (`/events`) route replays from Postgres and still has a small
-  subscribe-not-awaited window (buffered, so low-risk).
+  `awaitRunOutcome` under "Fixed" above. The SSE `/stream` (`/events`) route now
+  awaits the subscribe (`subscribeAndWait`) before replaying, closing its event-
+  loss window. `eventBus.subscribe` (plain, fire-and-forget SUBSCRIBE) still
+  exists — use `subscribeAndWait` whenever a missed event would matter.
 - `GET /v1/runs/:id` reports `tokensUsed` — now real (see token metrics above).
 
 ## 🟡 Tests
