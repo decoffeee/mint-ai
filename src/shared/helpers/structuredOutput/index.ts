@@ -10,6 +10,31 @@ import { lcToText } from "@/shared/helpers/lcToText";
  * reports failure so the caller can raise a non-retryable validationError.
  */
 
+/**
+ * Turn a JSON-schema descriptor ({ type:"object", properties, required }) into a
+ * plain-language instruction telling the model exactly what JSON to return. Use
+ * this to prompt for a CUSTOM output schema (JSOC has its own prompt).
+ */
+export function describeOutputSchema(descriptor: {
+  properties?: Record<string, { type?: string; description?: string }>;
+  required?: string[];
+}): string {
+  const props = descriptor?.properties ?? {};
+  const required = new Set(descriptor?.required ?? []);
+  const fieldLines = Object.entries(props).map(([name, spec]) => {
+    const type = spec?.type ?? "any";
+    const req = required.has(name) ? " (required)" : "";
+    const desc = spec?.description ? ` — ${spec.description}` : "";
+    return `  - "${name}": ${type}${req}${desc}`;
+  });
+  return [
+    "OUTPUT CONTRACT:",
+    "Respond with EXACTLY ONE valid JSON object and NOTHING else — no prose, no markdown, no code fences.",
+    "The object must contain these fields:",
+    ...(fieldLines.length ? fieldLines : ["  - (no fields specified)"]),
+  ].join("\n");
+}
+
 /** Strip code fences and isolate the first {...} block (tolerant of chatter). */
 export function extractJsonBlock(raw: string): string {
   const t = (raw ?? "").trim();

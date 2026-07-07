@@ -5,7 +5,24 @@ import {
   extractJsonBlock,
   validateStructured,
   extractStructured,
+  describeOutputSchema,
 } from "./index";
+
+describe("describeOutputSchema", () => {
+  it("lists fields, marks required, and forbids prose", () => {
+    const s = describeOutputSchema({
+      properties: {
+        reply: { type: "string", description: "the answer" },
+        category: { type: "string" },
+      },
+      required: ["reply"],
+    });
+    expect(s).toContain('"reply": string (required) — the answer');
+    expect(s).toContain('"category": string');
+    expect(s).toMatch(/NOTHING else/i);
+    expect(s).not.toContain("jsoc-1");
+  });
+});
 
 const schema = z.object({ reply: z.string(), n: z.number() });
 

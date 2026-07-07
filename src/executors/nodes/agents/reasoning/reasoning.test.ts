@@ -155,4 +155,34 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     expect(isOk(result)).toBe(true);
     if (isOk(result)) expect(result.value.reply).toBe("see laptops");
   });
+
+  it("instructs the model with the CUSTOM schema prompt, not JSOC (T1.1)", async () => {
+    const captured: string[] = [];
+    const content = '{"reply":"ok","category":"laptops"}';
+    const model = {
+      stream: async function* (messages: any[]) {
+        captured.push(...messages.map((m) => String(m.content)));
+        yield { content };
+      },
+      invoke: async () => ({ content }),
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+    });
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, {
+      chatModel: "mock",
+      outputSchema: {
+        type: "object",
+        properties: { reply: { type: "string" }, category: { type: "string" } },
+        required: ["reply"],
+      },
+    });
+    expect(isOk(res)).toBe(true);
+    const systemText = captured.join("\n");
+    expect(systemText).toContain("OUTPUT CONTRACT");
+    expect(systemText).toContain("category");
+    expect(systemText).not.toContain("jsoc-1"); // JSOC prompt is NOT injected
+  });
 });

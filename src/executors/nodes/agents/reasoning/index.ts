@@ -6,7 +6,10 @@ import {
   validationError,
 } from "@/shared/executor-context";
 import { Result, ok, err, isOk } from "@/shared/result";
-import { extractStructured } from "@/shared/helpers/structuredOutput";
+import {
+  extractStructured,
+  describeOutputSchema,
+} from "@/shared/helpers/structuredOutput";
 import {
   schemaNodeAIReasoningInput,
   schemaNodeAIReasoningOutput,
@@ -234,6 +237,15 @@ export const nodeAIReasoning = async (
     const chronological = filtered.slice().reverse();
     const recentMessages = chronological.slice(-10);
 
+    // Resolve the output schema once, and instruct the model with a format
+    // prompt that MATCHES it: JSOC's own prompt by default, or a prompt derived
+    // from a custom outputSchema (otherwise the model would emit JSOC and fail
+    // the custom schema).
+    const { schema: outSchema, custom } = resolveOutputSchema(config);
+    const formatInstruction = custom
+      ? describeOutputSchema(config!.outputSchema as any)
+      : parseJsoc.prompt;
+
     // 5. Construct system prompt
     const sysPrompt = [
       config?.systemPrompt ?? "You are a helpful assistant named Momo.",
@@ -244,7 +256,7 @@ export const nodeAIReasoning = async (
       config?.dependencies
         ? `ESSENTIAL SUMMARY KEYS: ${JSON.stringify(config.dependencies)}`
         : "",
-      parseJsoc.prompt,
+      formatInstruction,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -376,11 +388,10 @@ export const nodeAIReasoning = async (
       });
     }
 
-    // 9. Extract & validate structured output (schema-driven; JSOC by default).
-    //    Validate the content we already have; on failure, repair once by
-    //    re-invoking (without tools) with the validation error in-prompt; then
-    //    fail non-retryably.
-    const { schema: outSchema, custom } = resolveOutputSchema(config);
+    // 9. Extract & validate structured output against the schema resolved above
+    //    (JSOC by default; the model was already instructed with the matching
+    //    format prompt). On failure, repair once by re-invoking (without tools)
+    //    with the validation error in-prompt; then fail non-retryably.
     const initialContent = ((result as any)?.content ?? lcToText(result)) as string;
     const extracted = await extractStructured<any>({
       model,
