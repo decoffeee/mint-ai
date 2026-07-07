@@ -1,8 +1,10 @@
 # 001 — Durable Spine (Postgres) Design
 
-**Status:** Proposed — **awaiting maintainer approval before any Phase 3 code.**
+**Status:** Approved & implemented in Phase 3 (2026-07-07). See the `feat(db)`
+… `test:` Phase 3.1–3.7 commits. This document remains the design of record;
+the "future upgrade" notes (transactional outbox, richer metrics) are still open.
 **Date:** 2026-07-07
-**Depends on:** Phase 1 (complete). **Blocks:** Phase 3 (durable persistence + real DI).
+**Depends on:** Phase 1 (complete).
 
 ---
 
