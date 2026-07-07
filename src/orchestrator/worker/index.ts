@@ -27,6 +27,7 @@ import {
   failNode,
 } from "@/shared/runState";
 import { serializeExecutorError } from "@/orchestrator/worker/failure";
+import { startReconciler, stopReconciler } from "@/orchestrator/reconciler";
 
 import "dotenv/config";
 
@@ -108,7 +109,16 @@ const runsWorker = new Worker(
       throw new Error(`No entry node in workflow: ${workflowId}`);
     }
 
-    await markRunning(runId);
+    // Guard against duplicate delivery (reconciler re-enqueue, at-least-once
+    // queue): only the transition queued→running proceeds to start the graph.
+    const started = await markRunning(runId);
+    if (!started) {
+      logger.info(
+        { event: "run.already_started", runId, workflowId },
+        "Skipping duplicate start-run (run already started)",
+      );
+      return;
+    }
     await appendRunEvent(runId, "run.started", { workflowId });
 
     // One in-flight node (the entry) and mark it visited (cycle guard).
@@ -261,9 +271,13 @@ const nodesWorker = new Worker(
   },
 );
 
+// Heal runs that were persisted but never (successfully) enqueued.
+startReconciler(Number(envVar("RECONCILER_INTERVAL_MS") ?? 30_000));
+
 // ? Graceful shutdown
 const shutdown = async () => {
   logger.info({ event: "worker.shutdown" }, "Shutting down workers");
+  stopReconciler();
   await runsWorker.close();
   await nodesWorker.close();
   connection.disconnect();

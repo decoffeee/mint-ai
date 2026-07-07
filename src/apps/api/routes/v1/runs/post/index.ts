@@ -28,13 +28,17 @@ export async function routeRunsPost(app: FastifyInstance) {
         input: (body.input ?? {}) as Record<string, unknown>,
       });
 
-      // ✅ Enqueue workflow run
-      await runsQueue.add("start-run", {
-        runId,
-        workflowId: body.workflowId,
-        sessionId: body.sessionId,
-        input: body.input,
-      });
+      // ✅ Enqueue workflow run (jobId=runId so a reconciler re-enqueue dedups)
+      await runsQueue.add(
+        "start-run",
+        {
+          runId,
+          workflowId: body.workflowId,
+          sessionId: body.sessionId,
+          input: body.input,
+        },
+        { jobId: runId },
+      );
 
       // ✅ Validate + return response
       const response = { runId };

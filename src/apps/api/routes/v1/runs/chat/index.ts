@@ -52,12 +52,16 @@ export async function routeRunsChat(app: FastifyInstance) {
     });
 
     // Enqueue run
-    await runsQueue.add("start-run", {
-      runId,
-      workflowId: wfId,
-      sessionId: body.sessionId,
-      input: body.input,
-    });
+    await runsQueue.add(
+      "start-run",
+      {
+        runId,
+        workflowId: wfId,
+        sessionId: body.sessionId,
+        input: body.input,
+      },
+      { jobId: runId },
+    );
 
     const result = await p;
     return reply.code(200).send(routeRunsChatOutputSchema.parse(result));
@@ -112,12 +116,16 @@ export async function routeRunsChat(app: FastifyInstance) {
     });
 
     // Now enqueue the job
-    await runsQueue.add("start-run", {
-      runId,
-      workflowId: wfId,
-      sessionId: body.sessionId,
-      input: body.input,
-    });
+    await runsQueue.add(
+      "start-run",
+      {
+        runId,
+        workflowId: wfId,
+        sessionId: body.sessionId,
+        input: body.input,
+      },
+      { jobId: runId },
+    );
 
     try {
       const result = await p;

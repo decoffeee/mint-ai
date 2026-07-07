@@ -49,12 +49,16 @@ export async function routeRunsDeepseek(app: FastifyInstance) {
       }, 60000);
     });
 
-    await runsQueue.add("start-run", {
-      runId,
-      workflowId: wfId,
-      sessionId: body.sessionId,
-      input: body.input,
-    });
+    await runsQueue.add(
+      "start-run",
+      {
+        runId,
+        workflowId: wfId,
+        sessionId: body.sessionId,
+        input: body.input,
+      },
+      { jobId: runId },
+    );
 
     try {
       const result = await p;
