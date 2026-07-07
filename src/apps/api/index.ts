@@ -5,9 +5,12 @@ import authPlugin from "./plugins/auth";
 //plugins
 import { registerSecurity } from "./plugins/security";
 import { envVar } from "@/shared/env";
+import { closeRedis } from "@/shared/redis/redis";
+import { closeDb } from "@/db";
 
 import "dotenv/config";
-import "@/orchestrator/worker/index";
+// NOTE: the worker runs as a SEPARATE process (src/apps/worker) — start it with
+// `npm run dev:worker`. The API no longer runs BullMQ workers in-process.
 
 // ? Entry point: creates and starts the Fastify server
 async function main() {
@@ -83,6 +86,20 @@ async function main() {
 
   // ? Server startup configuration (port from env or fallback to 3000)
   const port = Number(envVar("PORT")) || 3000;
+
+  // ? Graceful shutdown: drain HTTP (incl. in-flight SSE), then close resources.
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info("Shutting down API");
+    await app.close();
+    await closeDb();
+    await closeRedis();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 
   try {
     // ? Start listening on all interfaces (0.0.0.0)

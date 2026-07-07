@@ -11,13 +11,16 @@
 pnpm install
 # Create .env with at least:
 #   MINT_REDIS_URL=redis://localhost:6379
+#   MINT_DATABASE_URL=postgresql://user@localhost:5432/mint_ai
 #   DEEPSEEK_API_KEY=sk-...
 
-# 2. Start Redis
+# 2. Start Redis + Postgres, then run migrations
 npm run redis-start
+npm run migrate
 
-# 3. Start server
-npm run dev
+# 3. Start the API and the worker as SEPARATE processes (two terminals)
+npm run dev          # Fastify API
+npm run dev:worker   # BullMQ worker + reconciler
 
 # 4. Test (note: the message goes inside `input`)
 curl -X POST http://localhost:3000/v1/runs/chat \

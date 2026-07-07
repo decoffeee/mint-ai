@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { runsQueue, nodesQueue } from "@/orchestrator/queue";
-import { getRedisClient } from "@/shared/redis/redis";
+import { getRedisClient, getBullClient } from "@/shared/redis/redis";
 import { logger } from "@/shared/logging";
 import { getWorkflow } from "@/workflows";
 import { advanceWorkflow } from "@/orchestrator/runner";
@@ -28,10 +28,15 @@ import {
 } from "@/shared/runState";
 import { serializeExecutorError } from "@/orchestrator/worker/failure";
 import { startReconciler, stopReconciler } from "@/orchestrator/reconciler";
+import { closeRedis } from "@/shared/redis/redis";
+import { closeDb } from "@/db";
 
 import "dotenv/config";
 
-const connection = getRedisClient();
+// BullMQ workers use a dedicated blocking connection; executors get the app
+// command connection via ctx.redis.
+const bullConnection = getBullClient();
+const appRedis = getRedisClient();
 
 // ? Helper: resolve executor function from hierarchical registry
 function resolveExecutor(kind: string): Executor | undefined {
@@ -152,7 +157,7 @@ const runsWorker = new Worker(
     );
   },
   {
-    connection,
+    connection: bullConnection,
     concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 5),
   },
 );
@@ -216,7 +221,7 @@ const nodesWorker = new Worker(
         runId,
         nodeId,
         sessionId,
-        redis: connection,
+        redis: appRedis,
         logger,
         models: services.models,
         metrics: services.metrics,
@@ -266,7 +271,7 @@ const nodesWorker = new Worker(
     if (retryError) throw retryError;
   },
   {
-    connection,
+    connection: bullConnection,
     concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 10),
   },
 );
@@ -274,13 +279,17 @@ const nodesWorker = new Worker(
 // Heal runs that were persisted but never (successfully) enqueued.
 startReconciler(Number(envVar("RECONCILER_INTERVAL_MS") ?? 30_000));
 
-// ? Graceful shutdown
+// ? Graceful shutdown — let in-flight jobs finish, then close everything.
+let shuttingDown = false;
 const shutdown = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   logger.info({ event: "worker.shutdown" }, "Shutting down workers");
   stopReconciler();
   await runsWorker.close();
   await nodesWorker.close();
-  connection.disconnect();
+  await closeDb();
+  await closeRedis();
   process.exit(0);
 };
 

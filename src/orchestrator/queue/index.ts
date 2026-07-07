@@ -1,9 +1,9 @@
 import { Queue } from "bullmq";
-import { getRedisClient } from "@/shared/redis/redis";
+import { getBullClient } from "@/shared/redis/redis";
 import { logger } from "@/shared/logging";
 
-// ? Reuse a single connection for queues
-const connection = getRedisClient();
+// ? Dedicated BullMQ connection (isolated from app commands / pub-sub)
+const connection = getBullClient();
 
 export const runsQueue = new Queue("runs", {
   connection,
