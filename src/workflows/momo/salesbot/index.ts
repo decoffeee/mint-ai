@@ -21,7 +21,6 @@ export const workflowMomoSalesbot = schemaWorkflow.parse({
         systemPrompt: systemPrompt,
         dependencies: ["category"],
         temperature: 0.7,
-        memoryLimit: 1000,
         tools: [
           {
             name: "getProductCategory",

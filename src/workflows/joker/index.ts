@@ -59,7 +59,6 @@ export const workflowJoker = schemaWorkflow.parse({
 
         // Context & Memory
         dependencies: [], // No required external context
-        memoryLimit: 1500, // Keep longer conversation history for context
 
         // Tools for Data Fetching & Analysis
         tools: [

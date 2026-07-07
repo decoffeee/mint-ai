@@ -131,8 +131,9 @@ Invoke LLM with optional tool-calling.
           method: "POST"
         }
       }
-    ],
-    memoryLimit: 10  // Keep last 10 messages
+    ]
+    // Session memory is process-wide (env MINT_MEMORY_MAX_MESSAGES /
+    // MINT_MEMORY_TTL_SECONDS), not a per-node config.
   }
 }
 ```

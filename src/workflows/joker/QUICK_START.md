@@ -152,10 +152,10 @@ temperature: 0.9; // (was 0.7)
 
 ### Add More Memory
 
-Edit `index.ts`:
+Session memory is process-wide, not per-workflow. Set an env var:
 
-```typescript
-memoryLimit: 2500; // (was 1500)
+```bash
+MINT_MEMORY_MAX_MESSAGES=40  # default 20
 ```
 
 ### Change Model

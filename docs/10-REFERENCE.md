@@ -213,7 +213,9 @@ interface Edge {
       description: string;
       config: Record<string, any>;
     }>;
-    memoryLimit?: number;                 // Default: 10 messages
+    // Session memory is process-wide, not per-node: configure via env
+    // MINT_MEMORY_MAX_MESSAGES (default 20) and MINT_MEMORY_TTL_SECONDS
+    // (default 3600). See src/shared/memory/config.ts.
   }
 }
 ```

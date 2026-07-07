@@ -5,6 +5,7 @@ import {
   PropMemorySessionMessage,
 } from "@/shared/memory/sessionStore/memorySession.type";
 import { getRedisClient } from "@/shared/redis/redis";
+import { memoryConfig } from "@/shared/memory/config";
 
 const SESSION_PREFIX = "session:";
 
@@ -21,8 +22,8 @@ const redis = getRedisClient();
 export async function pushMessage(
   sessionId: string,
   message: PropMemorySessionMessage,
-  maxLen = 20,
-  ttlSec = 3600,
+  maxLen = memoryConfig.maxMessages,
+  ttlSec = memoryConfig.ttlSeconds,
 ): Promise<void> {
   const parsed = schemaMemorySessionMessage.parse(message);
   const key = sessionKey(sessionId);
@@ -37,7 +38,7 @@ export async function pushMessage(
  */
 export async function getLastMessages(
   sessionId: string,
-  n = 20,
+  n = memoryConfig.maxMessages,
 ): Promise<PropMemorySessionMessage[]> {
   const raw = await redis.lrange(sessionKey(sessionId), 0, n - 1);
   return raw.map((m) => schemaMemorySessionMessage.parse(JSON.parse(m)));
@@ -71,5 +72,5 @@ export async function replaceMessage(
     await redis.rpush(key, JSON.stringify({ ...msg, tag: opts.tag }));
   }
 
-  await redis.expire(key, 3600);
+  await redis.expire(key, memoryConfig.ttlSeconds);
 }

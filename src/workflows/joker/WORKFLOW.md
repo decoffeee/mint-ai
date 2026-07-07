@@ -80,10 +80,10 @@ This workflow combines entertainment with functionality, making information deli
 {
   chatModel: "deepseek.chat",      // LLM Model (Deepseek)
   temperature: 0.7,                 // Balanced creativity
-  memoryLimit: 1500,                // Keep 1500 tokens of history
   systemPrompt: systemPrompt,        // Witty instructions
   tools: [5 data fetching tools]     // See Tools section
 }
+// Session memory is process-wide: MINT_MEMORY_MAX_MESSAGES / MINT_MEMORY_TTL_SECONDS
 ```
 
 ---
@@ -389,9 +389,9 @@ Edit `prompt.ts` to change:
 config: {
   chatModel: "deepseek.chat",    // Change model
   temperature: 0.8,              // More creative (0-1)
-  memoryLimit: 2000,             // Longer history
   // ...
 }
+// History length is process-wide: env MINT_MEMORY_MAX_MESSAGES (default 20)
 ```
 
 ---
@@ -402,7 +402,7 @@ config: {
 | ----------------------- | ----------------------------------------- |
 | Agent not fetching data | Check tool configuration, verify API URLs |
 | Responses not witty     | Review system prompt, adjust temperature  |
-| Long response time      | Reduce memoryLimit, optimize tool calls   |
+| Long response time      | Lower MINT_MEMORY_MAX_MESSAGES, optimize tool calls |
 | Generic responses       | Provide more specific user context        |
 
 ---

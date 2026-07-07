@@ -233,7 +233,7 @@ This is the heart of the system. Flow:
 2. **Resolve model** from `executorRegistry.tools.chatModels[config.chatModel]`
    (e.g. `"deepseek.chat"`) → `CONFIG_ERROR` if unknown.
 3. **Persist** the user message immediately (`pushMessage`).
-4. **Load context**: last N messages (`getLastMessages`, `memoryLimit ?? 200`) + the
+4. **Load context**: last N messages (`getLastMessages(memoryConfig.maxMessages)`) + the
    session summary JSON. Filters out legacy `SUMMARY::`/`Recap:` lines, reverses to
    chronological, keeps the **last 10** for the prompt.
 5. **System prompt** assembly: base persona + session-behavior rules + optional
@@ -274,10 +274,11 @@ Two independent Redis structures per session:
 
 **Summary** — [sessionSummary](../src/shared/memory/sessionSummary/index.ts), a JSON blob.
 
-> **Divergence:** docs say TTL 24h and imply larger history. Code caps the stored list at
-> **20 messages** with a **1-hour** TTL, regardless of the `memoryLimit: 1000` a workflow
-> requests (the reasoning node asks for up to 200/1000, but `pushMessage` already trimmed
-> the list to 20). See gap G7.
+> **Memory limits (honest as of Ticket 1.4):** the stored list is capped at
+> `memoryConfig.maxMessages` (default **20**) with a TTL of `memoryConfig.ttlSeconds`
+> (default **3600s / 1h**), both in one place ([memory/config.ts](../src/shared/memory/config.ts))
+> and overridable via `MINT_MEMORY_MAX_MESSAGES` / `MINT_MEMORY_TTL_SECONDS`. The old
+> per-workflow `memoryLimit` (which claimed 1000–2000 but was always a no-op) has been removed.
 
 ---
 
@@ -383,9 +384,10 @@ Ordered by value ÷ effort. IDs referenced above.
 - **G4 — Persist run status.** Add a `run:{id}:status` record in Redis (queued → running →
   finished/failed + final output) and implement `GET /v1/runs/:id`. Without it, a client
   that connects to SSE *after* `run.finished` gets nothing.
-- **G7 — Reconcile memory bounds.** Decide the real window: `pushMessage`'s `maxLen=20`
-  silently caps everything, so a workflow's `memoryLimit: 1000` is a no-op. Either raise
-  the store cap or drive it from config, and align TTL with intended session length.
+- **G7 — Reconcile memory bounds. (Resolved, Ticket 1.4.)** The store cap and TTL now come
+  from one place ([memory/config.ts](../src/shared/memory/config.ts): `maxMessages`,
+  `ttlSeconds`, env-overridable); the no-op `memoryLimit` workflow config was removed. A
+  richer per-workflow memory *policy* remains deferred to Phase 3.
 - **G8 — Multi-entry / parallel start.** The runs worker only enqueues `wf.entry`. If
   parallel workflows are a goal, enqueue all entry nodes (or all in-degree-0 nodes).
 

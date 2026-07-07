@@ -64,7 +64,6 @@ export const workflowDeepseekReasoning = schemaWorkflow.parse({
 
         // Context & Memory
         dependencies: [], // No required external context
-        memoryLimit: 2000, // Keep extensive conversation history for deep context
 
         // Tools Configuration
         tools: [

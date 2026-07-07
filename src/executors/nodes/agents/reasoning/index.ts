@@ -12,6 +12,7 @@ import {
 
 import { parseJsoc } from "@/shared/helpers/parseJSOC";
 import { getLastMessages, pushMessage } from "@/shared/memory/sessionStore";
+import { memoryConfig } from "@/shared/memory/config";
 import { executorRegistry } from "@/executors";
 import { lcToText } from "@/shared/helpers/lcToText";
 import { DynamicStructuredTool, DynamicTool } from "@langchain/core/tools";
@@ -129,7 +130,6 @@ export const nodeAIReasoning = async (
     chatModel: keyof typeof executorRegistry.tools.chatModels;
     systemPrompt?: string;
     temperature?: number;
-    memoryLimit?: number;
     dependencies?: string[];
     tools?: {
       name: string;
@@ -202,9 +202,9 @@ export const nodeAIReasoning = async (
       }
     }
 
-    // 4. Load session context
+    // 4. Load session context (bounded by the process-wide memory limit)
     const rawHistory = sessionId
-      ? await getLastMessages(sessionId, config?.memoryLimit ?? 200)
+      ? await getLastMessages(sessionId, memoryConfig.maxMessages)
       : [];
     const latestSummary = sessionId ? await getSessionSummary(sessionId) : null;
 

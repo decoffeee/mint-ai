@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getRedisClient } from "@/shared/redis/redis";
 import { logger } from "@/shared/logging";
+import { memoryConfig } from "@/shared/memory/config";
 import {
   PropSessionSummary,
   schemaSessionSummary,
@@ -37,6 +38,6 @@ export async function setSessionSummary(
     SUMMARY_KEY(sessionId),
     JSON.stringify(summary),
     "EX",
-    60 * 60,
-  ); // 1h TTL
+    memoryConfig.ttlSeconds,
+  );
 }

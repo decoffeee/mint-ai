@@ -261,20 +261,14 @@ redis-cli
 
 **Fixes:**
 
-- Reduce `memoryLimit` in executor config
-- Reduce session TTL
+- Lower `MINT_MEMORY_MAX_MESSAGES` (fewer messages retained per session)
+- Lower `MINT_MEMORY_TTL_SECONDS` (shorter session lifetime)
 - Ensure summaries are effective (not duplicate messages)
 
-```typescript
-// Set in workflow config
-{
-  id: "reason",
-  kind: "agents.reasoning",
-  config: {
-    memoryLimit: 5,  // Keep only 5 messages
-    sessionTTL: 3600  // 1 hour (was 24h)
-  }
-}
+```bash
+# Session memory is process-wide (src/shared/memory/config.ts), not per-node.
+MINT_MEMORY_MAX_MESSAGES=10   # default 20
+MINT_MEMORY_TTL_SECONDS=1800  # default 3600 (1h)
 ```
 
 ---

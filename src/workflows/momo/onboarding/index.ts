@@ -20,7 +20,6 @@ export const workflowBusinessOnboarding = schemaWorkflow.parse({
           "services",
         ],
         temperature: 0.7,
-        memoryLimit: 20,
         tools: [
           {
             name: "createBusinessRecord",
