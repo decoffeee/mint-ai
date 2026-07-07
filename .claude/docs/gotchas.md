@@ -102,13 +102,15 @@ processes / horizontal scaling).
   not covered. When you change orchestration, **drive a real run through both
   processes**, and test an actual fan-out graph.
 
-## 🟢 Dead code (safe to delete; currently misleading)
-`src/types/events.ts` (stale event names), `src/dev/testEmit.ts`,
-`src/scripts/enqueue-dummy.ts` (broken), `tryParseJsoc`, `src/shared/helpers/trimMemory/`,
-`replaceMessage` in sessionStore, the unwired `ctx.metrics` surface, and ~9 dead
-`RuntimeConfig` fields (`maxTokensPerRun`, `nodeEnv`, `defaultSystemPrompt`,
-`maxDurationPerRun`, `sessionMemoryLimit`, `sessionTtl`, `allowedApiHosts`,
-`requestTimeoutMs`, `custom`).
+## 🟢 Dead code
+Removed: `src/types/events.ts`, `src/dev/testEmit.ts`, `src/scripts/enqueue-dummy.ts`,
+`tryParseJsoc`, `src/shared/helpers/trimMemory/`, `replaceMessage` in sessionStore.
+
+Still dead but LEFT (low-value / shared-type churn): unset `RuntimeConfig` fields
+never read — `defaultSystemPrompt` (set to `undefined`), `maxDurationPerRun`,
+`sessionMemoryLimit`, `sessionTtl`, `allowedApiHosts`, `requestTimeoutMs`, `custom`.
+NOTE: `ctx.metrics` and `maxTokensPerRun`/`nodeEnv` are NO LONGER dead — Tier 1
+wired token metrics + budget enforcement. Don't delete them.
 
 ## ✅ What IS solid (don't "fix" these)
 - The executor contract, Zod I/O validation, and the registry.

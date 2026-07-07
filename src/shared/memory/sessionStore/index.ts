@@ -43,34 +43,3 @@ export async function getLastMessages(
   const raw = await redis.lrange(sessionKey(sessionId), 0, n - 1);
   return raw.map((m) => schemaMemorySessionMessage.parse(JSON.parse(m)));
 }
-
-/**
- * Replace (or insert if missing) a tagged message.
- * Use for maintaining a single authoritative summary per session.
- */
-export async function replaceMessage(
-  sessionId: string,
-  msg: PropMemorySessionMessage,
-  opts: { tag: string },
-): Promise<void> {
-  const key = sessionKey(sessionId);
-  const all = await redis.lrange(key, 0, -1);
-
-  let replaced = false;
-  for (let i = 0; i < all.length; i++) {
-    const parsed = JSON.parse(all[i]) as PropMemorySessionMessage & {
-      tag?: string;
-    };
-    if (parsed.tag === opts.tag) {
-      await redis.lset(key, i, JSON.stringify({ ...msg, tag: opts.tag }));
-      replaced = true;
-      break;
-    }
-  }
-
-  if (!replaced) {
-    await redis.rpush(key, JSON.stringify({ ...msg, tag: opts.tag }));
-  }
-
-  await redis.expire(key, memoryConfig.ttlSeconds);
-}
