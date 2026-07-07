@@ -19,8 +19,13 @@ export default defineConfig({
     // tests never make network calls. (The eager construction is itself a
     // fragility slated for the Phase 2/3 chatModels factory.)
     env: {
-      VAGENT_REDIS_URL:
-        process.env.VAGENT_REDIS_URL ?? "redis://localhost:6379",
+      MINT_REDIS_URL:
+        process.env.MINT_REDIS_URL ??
+        process.env.VAGENT_REDIS_URL ??
+        "redis://localhost:6379",
+      MINT_DATABASE_URL:
+        process.env.MINT_DATABASE_URL ??
+        "postgresql://decoffee@localhost:5432/mint_ai",
       DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? "test-deepseek-key",
       OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? "test-openai-key",
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "test-anthropic-key",

@@ -5,8 +5,11 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx -r tsconfig-paths/register src/apps/api/index.ts",
+    "dev:worker": "tsx -r tsconfig-paths/register src/apps/worker/index.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "migrate": "tsx -r tsconfig-paths/register src/db/migrate.ts latest",
+    "migrate:down": "tsx -r tsconfig-paths/register src/db/migrate.ts down",
     "redis-start": "brew services start redis",
     "redis-stop": "brew services stop redis"
   },
@@ -21,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.3.0",
+    "@types/pg": "^8.20.0",
     "@types/pino": "^7.0.5",
     "@types/pino-pretty": "^5.0.0",
     "dotenv": "^17.2.1",
@@ -43,6 +47,8 @@
     "fastify": "^5.5.0",
     "fastify-plugin": "^5.0.1",
     "ioredis": "^5.7.0",
+    "kysely": "^0.29.3",
+    "pg": "^8.22.0",
     "pino": "^9.9.0",
     "redis-server": "^1.2.2",
     "tiktoken": "^1.0.22",
