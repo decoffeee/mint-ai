@@ -12,6 +12,7 @@ import {
   canTransition,
   startNode,
   completeNode,
+  failNode,
   getRunNodes,
   nextSeq,
   addPending,
@@ -83,21 +84,33 @@ describe("run lifecycle", () => {
 });
 
 describe("nodes", () => {
-  it("upserts a node across attempts", async () => {
+  it("reopens a FAILED node on retry (same row, attempt bumped)", async () => {
     const { id } = await createRun({ workflowId: wf });
     await startNode({ runId: id, nodeId: "n1", kind: "system.x", attempt: 0 });
-    await completeNode({ runId: id, nodeId: "n1", output: { ok: true } });
-    let nodes = await getRunNodes(id);
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0].status).toBe("completed");
-    expect(nodes[0].output).toEqual({ ok: true });
-
-    // retry → same row, attempt bumped, back to running
+    await failNode({ runId: id, nodeId: "n1", error: { code: "TIMEOUT" } });
+    // retry: startNode reopens the failed node
     await startNode({ runId: id, nodeId: "n1", kind: "system.x", attempt: 1 });
-    nodes = await getRunNodes(id);
+    const nodes = await getRunNodes(id);
     expect(nodes).toHaveLength(1);
     expect(nodes[0].status).toBe("running");
     expect(nodes[0].attempt).toBe(1);
+  });
+
+  it("completeNode is idempotent; a completed node is never reopened", async () => {
+    const { id } = await createRun({ workflowId: wf });
+    await startNode({ runId: id, nodeId: "n1", kind: "system.x", attempt: 0 });
+
+    // First completion flips the row and returns true.
+    expect(await completeNode({ runId: id, nodeId: "n1", output: { ok: 1 } })).toBe(true);
+    // A duplicate completion is a no-op → returns false (worker must NOT advance).
+    expect(await completeNode({ runId: id, nodeId: "n1", output: { ok: 2 } })).toBe(false);
+
+    // A duplicate/stalled startNode must NOT reopen a completed node.
+    await startNode({ runId: id, nodeId: "n1", kind: "system.x", attempt: 3 });
+    const nodes = await getRunNodes(id);
+    expect(nodes[0].status).toBe("completed");
+    expect(nodes[0].output).toEqual({ ok: 1 }); // original output preserved
+    expect(nodes[0].attempt).toBe(0); // not bumped
   });
 });
 

@@ -28,9 +28,6 @@ first with file:line and a concrete trigger.
 - Uses `system.nodeNoop` (correct) not `system.noop` (unresolvable)?
 
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
-- Fan-out join: `advanceWorkflow` increments `pending` AFTER enqueue → early
-  `run.completed`. New parallel graphs are affected.
-- `nodesWorker` has no idempotency guard (duplicate delivery double-decrements).
 - Custom `outputSchema` on reasoning is not communicated to the model (JSOC
   prompt always appended) → validation fails.
 - Token metrics are unwired (`tokens_used` always 0); `config.temperature` is a

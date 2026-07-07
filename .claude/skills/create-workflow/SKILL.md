@@ -16,8 +16,10 @@ Map the outcome to nodes (see `.claude/docs/node-catalog.md`):
 - Branch on state → `system.router` (emits `{ target }`; one edge per branch).
 - Pass-through → `system.nodeNoop` (input `{ payload }`).
 
-Keep it **linear or router-branched**. Avoid unguarded fan-out (a node with ≥2
-plain successors) — it hits a known premature-completion bug.
+Linear, router-branched, and **fan-out** graphs all work (the pending-counter
+join now reserves successors before dispatch). Note there is no join/barrier
+node — each fan-out branch runs independently to a leaf, and the run completes
+once all branches finish.
 
 ## 2. Write the workflow file
 `src/workflows/<name>/index.ts` (put a long system prompt in a sibling `prompt.ts`):

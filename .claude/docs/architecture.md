@@ -45,9 +45,10 @@ nodesWorker (per node):  startNode ─▶ node.started ─▶ resolveExecutor(ki
   passed on as `prevOutput`. (`runner/index.ts`)
 - **Branching**: `system.router` returns `{ target }`; `advanceWorkflow` then
   follows only the matching edge.
-- **Fan-out join**: the Redis `pending` counter is meant to emit `run.completed`
-  exactly once when all branches finish. ⚠️ It currently increments *after*
-  enqueue — see `gotchas.md`.
+- **Fan-out join**: the Redis `pending` counter emits `run.completed` exactly
+  once when all branches finish. `advanceWorkflow` reserves successors
+  (increments `pending`) *before* enqueuing them, and `completeNode` is
+  idempotent, so fan-out is safe (even across multiple worker processes).
 
 ## ExecutorContext (what a node gets)
 `createExecutorContext` (worker) injects the real services:

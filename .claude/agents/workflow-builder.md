@@ -30,9 +30,10 @@ new node/tool when nothing existing fits.
 - `agents.reasoning` outputs `{ reply, summary }` (JSOC by default). A custom
   `outputSchema` is currently unreliable (the JSOC prompt is always injected) —
   prefer the default unless you also fix the prompt path.
-- **Fan-out (a node with multiple successors that don't route) has a known
-  premature-completion bug** — avoid unguarded parallel fan-out, or fix
-  `advanceWorkflow` first. Linear + router-branching graphs are safe.
+- **Fan-out is supported** — the pending-counter join now reserves successors
+  before dispatch, so a node with ≥2 plain successors completes correctly (all
+  branches run; `run.completed` fires once at the end). There is no join/barrier
+  node, so each branch runs independently to a leaf.
 - `config.temperature` on a node is a no-op (models use their constructor
   value) — don't promise per-node temperature control.
 

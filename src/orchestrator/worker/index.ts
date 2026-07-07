@@ -28,8 +28,7 @@ import {
 } from "@/shared/runState";
 import { serializeExecutorError } from "@/orchestrator/worker/failure";
 import { startReconciler, stopReconciler } from "@/orchestrator/reconciler";
-import { closeRedis } from "@/shared/redis/redis";
-import { closeDb } from "@/db";
+import type { Job } from "bullmq";
 
 import "dotenv/config";
 
@@ -76,10 +75,8 @@ function createRuntimeConfig(): RuntimeConfig {
   };
 }
 
-// ? Worker for "runs" queue (orchestration-level jobs)
-const runsWorker = new Worker(
-  "runs",
-  async (job) => {
+// ? Handler for "runs" queue jobs (orchestration-level).
+const runJobHandler = async (job: Job) => {
     const { runId, workflowId, input, sessionId } = job.data;
 
     logger.info(
@@ -155,17 +152,10 @@ const runsWorker = new Worker(
       },
       { jobId: `${runId}__${entryNode.id}` }, // BullMQ jobIds cannot contain ':'
     );
-  },
-  {
-    connection: bullConnection,
-    concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 5),
-  },
-);
+};
 
-// ? Worker for "nodes" queue (individual node execution jobs)
-const nodesWorker = new Worker(
-  "nodes",
-  async (job) => {
+// ? Handler for "nodes" queue jobs (individual node execution).
+const nodeJobHandler = async (job: Job) => {
     const {
       runId,
       workflowId,
@@ -242,25 +232,36 @@ const nodesWorker = new Worker(
       } else {
         const nodeResult = result.value;
 
-        await completeNode({ runId, nodeId, output: nodeResult });
-        await appendRunEvent(runId, "node.completed", {
-          nodeId,
-          result: nodeResult,
-        });
+        // Idempotency guard: only advance if THIS delivery flipped the node to
+        // completed. A duplicate/stalled redelivery sees an already-completed
+        // node and must NOT advance again (that would double-decrement the
+        // run's pending counter and complete the run early).
+        const flipped = await completeNode({ runId, nodeId, output: nodeResult });
+        if (!flipped) {
+          logger.info(
+            { event: "node.duplicate", runId, workflowId, nodeId, kind },
+            "Node already completed — skipping advance (duplicate delivery)",
+          );
+        } else {
+          await appendRunEvent(runId, "node.completed", {
+            nodeId,
+            result: nodeResult,
+          });
 
-        logger.info(
-          { event: "node.completed", runId, workflowId, sessionId, nodeId, kind },
-          "Node execution completed",
-        );
+          logger.info(
+            { event: "node.completed", runId, workflowId, sessionId, nodeId, kind },
+            "Node execution completed",
+          );
 
-        await advanceWorkflow({
-          runId,
-          workflowId,
-          sessionId,
-          nodeId,
-          output: nodeResult,
-          input: { ...input, sessionId },
-        });
+          await advanceWorkflow({
+            runId,
+            workflowId,
+            sessionId,
+            nodeId,
+            output: nodeResult,
+            input: { ...input, sessionId },
+          });
+        }
       }
     } catch (err) {
       await disposeFailure(err);
@@ -269,29 +270,38 @@ const nodesWorker = new Worker(
     // Re-throw outside the try so a retryable failure is dispatched to BullMQ
     // exactly once (never re-caught by the block above).
     if (retryError) throw retryError;
-  },
-  {
-    connection: bullConnection,
-    concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 10),
-  },
-);
-
-// Heal runs that were persisted but never (successfully) enqueued.
-startReconciler(Number(envVar("RECONCILER_INTERVAL_MS") ?? 30_000));
-
-// ? Graceful shutdown — let in-flight jobs finish, then close everything.
-let shuttingDown = false;
-const shutdown = async () => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info({ event: "worker.shutdown" }, "Shutting down workers");
-  stopReconciler();
-  await runsWorker.close();
-  await nodesWorker.close();
-  await closeDb();
-  await closeRedis();
-  process.exit(0);
 };
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+// ── Worker lifecycle (explicit, so the worker process AND tests control it) ──
+
+let runsWorker: Worker | null = null;
+let nodesWorker: Worker | null = null;
+
+/** Instantiate the BullMQ workers and start the reconciler. Idempotent. */
+export function startWorkers(): { runsWorker: Worker; nodesWorker: Worker } {
+  if (!runsWorker) {
+    runsWorker = new Worker("runs", runJobHandler, {
+      connection: bullConnection,
+      concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 5),
+    });
+  }
+  if (!nodesWorker) {
+    nodesWorker = new Worker("nodes", nodeJobHandler, {
+      connection: bullConnection,
+      concurrency: Number(envVar("WORKER_CONCURRENCY") ?? 10),
+    });
+  }
+  startReconciler(Number(envVar("RECONCILER_INTERVAL_MS") ?? 30_000));
+  return { runsWorker, nodesWorker };
+}
+
+/** Stop the reconciler and close both workers (does NOT close shared Redis/DB). */
+export async function closeWorkers(): Promise<void> {
+  stopReconciler();
+  await runsWorker?.close();
+  await nodesWorker?.close();
+  runsWorker = null;
+  nodesWorker = null;
+}
+
+export { runJobHandler, nodeJobHandler };

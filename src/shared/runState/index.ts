@@ -226,24 +226,34 @@ export async function startNode(i: {
       started_at: sql`now()`,
     })
     .onConflict((oc) =>
-      oc.columns(["run_id", "node_id"]).doUpdateSet((eb) => ({
-        status: "running",
-        attempt: eb.ref("excluded.attempt"),
-        input: eb.ref("excluded.input"),
-        started_at: sql`coalesce(run_nodes.started_at, now())`,
-        finished_at: null,
-        error: null,
-      })),
+      oc
+        .columns(["run_id", "node_id"])
+        .doUpdateSet((eb) => ({
+          status: "running",
+          attempt: eb.ref("excluded.attempt"),
+          input: eb.ref("excluded.input"),
+          started_at: sql`coalesce(run_nodes.started_at, now())`,
+          finished_at: null,
+          error: null,
+        }))
+        // Never reopen an already-completed node (duplicate/stalled delivery).
+        // A failed node still reopens on retry (failed <> completed).
+        .where(sql`run_nodes.status`, "<>", "completed"),
     )
     .execute();
 }
 
+/**
+ * Mark a node completed. Conditional on the node not already being completed,
+ * so a duplicate delivery is a no-op. Returns true iff THIS call flipped the row
+ * — the worker only advances the workflow when that is true.
+ */
 export async function completeNode(i: {
   runId: string;
   nodeId: string;
   output: unknown;
-}): Promise<void> {
-  await getDb()
+}): Promise<boolean> {
+  const res = await getDb()
     .updateTable("run_nodes")
     .set({
       status: "completed",
@@ -252,7 +262,9 @@ export async function completeNode(i: {
     })
     .where("run_id", "=", i.runId)
     .where("node_id", "=", i.nodeId)
-    .execute();
+    .where("status", "<>", "completed")
+    .executeTakeFirst();
+  return Number(res.numUpdatedRows) > 0;
 }
 
 export async function failNode(i: {

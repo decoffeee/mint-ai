@@ -59,7 +59,8 @@ export async function advanceWorkflow({
     .map((e) => e.to)
     .filter((to) => !routerTarget || to === routerTarget);
 
-  let enqueued = 0;
+  // Phase 1: decide which successors are fresh (cycle guard / fan-in dedup).
+  const toEnqueue: Array<{ id: string; kind: string; config?: Record<string, unknown> }> = [];
   for (const next of successors) {
     const nextNode = wf.nodes.find((n) => n.id === next);
     if (!nextNode) {
@@ -69,8 +70,6 @@ export async function advanceWorkflow({
       );
       continue;
     }
-
-    // Cycle guard / fan-in dedup: only enqueue a node the first time it is reached.
     const fresh = await markVisited(runId, nextNode.id);
     if (!fresh) {
       logger.warn(
@@ -79,12 +78,18 @@ export async function advanceWorkflow({
       );
       continue;
     }
+    toEnqueue.push({ id: nextNode.id, kind: nextNode.kind, config: nextNode.config });
+  }
 
-    await appendRunEvent(runId, "edge.followed", {
-      from: nodeId,
-      to: nextNode.id,
-    });
+  // Phase 2: RESERVE the successors in the in-flight counter BEFORE enqueuing any
+  // of them. Otherwise a fast child (separate worker process) could complete and
+  // decrement `pending` to 0 before this parent has counted its siblings, firing
+  // run.completed early with partial output.
+  if (toEnqueue.length > 0) await addPending(runId, toEnqueue.length);
 
+  // Phase 3: enqueue the reserved successors.
+  for (const nextNode of toEnqueue) {
+    await appendRunEvent(runId, "edge.followed", { from: nodeId, to: nextNode.id });
     await nodesQueue.add(
       "node",
       {
@@ -98,8 +103,6 @@ export async function advanceWorkflow({
       },
       { jobId: `${runId}__${nextNode.id}` }, // BullMQ jobIds cannot contain ':'
     );
-    enqueued++;
-
     logger.info(
       {
         event: "node.enqueued",
@@ -114,8 +117,9 @@ export async function advanceWorkflow({
     );
   }
 
-  // Update the in-flight counter: add successors, subtract this finished node.
-  if (enqueued > 0) await addPending(runId, enqueued);
+  // Phase 4: this node is done — subtract it. Because siblings were reserved
+  // above (before any could run), the counter can only reach 0 when every branch
+  // has genuinely finished.
   const remaining = await decrPending(runId);
 
   if (remaining <= 0) {

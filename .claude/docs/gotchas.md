@@ -4,23 +4,21 @@ These are verified issues in the current code (found by adversarial review).
 They are documented, not all fixed. Don't build on top of the broken ones, and
 don't repeat the naming mistakes.
 
-## 🔴 Correctness bugs (real; will corrupt behavior)
+## ✅ Fan-out & idempotency (FIXED — safe to use)
 
-### Fan-out join fires `run.completed` early
-`src/orchestrator/runner/index.ts` — `advanceWorkflow` enqueues successors (in
-the loop) and only calls `addPending(enqueued)` **after** the loop. A fast child
-(separate worker process) can complete and `decrPending` to 0 before its siblings
-are counted → `run.completed` emitted with partial output; siblings run after
-"done". **Any workflow where a node has ≥2 successors that don't route is
-affected.** Until fixed: keep graphs linear or router-branched (exactly one live
-successor per node). Fix = reserve `pending` (increment by successor count)
-*before* enqueuing.
+Fan-out now works. `advanceWorkflow` **reserves** `pending` (increments by the
+successor count) BEFORE enqueuing any successor (`src/orchestrator/runner/index.ts`),
+so a child cannot decrement the counter to 0 before its siblings are counted —
+`run.completed` fires exactly once, after every branch finishes. Proven by
+`src/orchestrator/runner-pending.test.ts` (deterministic) and
+`src/orchestrator/fanout.test.ts` (real worker, A→B/A→C).
+`completeNode` is now conditional and returns whether it flipped the row; the
+worker only advances when it did, and `startNode` never reopens a completed node
+— so a duplicate/stalled BullMQ redelivery can't double-decrement `pending`.
+Multi-branch and router graphs are safe (including under multiple worker
+processes / horizontal scaling).
 
-### `nodesWorker` has no idempotency guard
-`src/orchestrator/worker/index.ts` — `completeNode` is unconditional and
-`advanceWorkflow` always decrements `pending`. A duplicate node-job delivery
-(BullMQ stalled-job recovery) double-decrements → premature completion. Fix =
-make `completeNode` a conditional transition and only advance when it flipped.
+## 🔴 Correctness bugs (real; still open)
 
 ### Reconciler only heals `queued` runs
 `src/orchestrator/reconciler/index.ts` — it re-enqueues runs stuck in `queued`,
