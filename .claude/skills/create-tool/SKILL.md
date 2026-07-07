@@ -42,7 +42,8 @@ Rules & known limits (see `.claude/docs/gotchas.md`):
 - `${{fromAI(x)}}` resolves ONLY if `config.schema` declares field `x`. Without a
   schema the tool is a plain DynamicTool whose arg is `{ input }`, so `fromAI`
   yields `""`. URL-embedded values are URL-encoded automatically.
-- `schema` supports flat `string`/`number`/`boolean` only (zodSchemaRebuilder).
+- `schema` supports `string`/`number`/`integer`/`boolean`, `enum`, `array` (with
+  `items`), and nested `object` recursively (zodSchemaRebuilder).
 - Write a strong `description` — the model decides when to call based on it.
 - Test example URLs against `https://dummyjson.com/*` (used by shipped workflows).
 

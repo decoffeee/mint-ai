@@ -28,8 +28,6 @@ first with file:line and a concrete trigger.
 - Uses `system.nodeNoop` (correct) not `system.noop` (unresolvable)?
 
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
-- `zodSchemaRebuilder` degrades non-primitive fields to `z.any()` (tool arg
-  schemas + custom outputSchema field types).
 - Sync endpoints go through `awaitRunOutcome` (awaited subscribe + durable
   catch-up + timeout) — don't reintroduce a plain `eventBus.subscribe`-then-wait
   for a terminal event; a fast run's event can be missed.

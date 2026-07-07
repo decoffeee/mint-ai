@@ -35,7 +35,8 @@ shape and the DummyJSON examples in `src/workflows/momo/salesbot/index.ts`.
 
 Known limits you MUST respect (see `.claude/docs/gotchas.md`):
 - `${{fromAI(x)}}` only resolves if `config.schema` declares field `x`.
-- `zodSchemaRebuilder` only supports flat string/number/boolean fields.
+- `zodSchemaRebuilder` validates primitives, `enum`, `array` (with `items`), and
+  nested `object` recursively. Tool-arg schemas are lenient (unknown keys stripped).
 - All of GET/POST/PUT/PATCH/DELETE work (each sends its own verb); URL-embedded
   `${{fromAI}}` values are URL-encoded.
 

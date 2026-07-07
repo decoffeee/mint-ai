@@ -32,8 +32,9 @@ Registered `nodes.agents.reasoning`.
     `TOKEN_BUDGET_EXCEEDED` if exceeded; `runs.tokens_used` reflects real usage.
   - `tools` (array): apicall/custom tool declarations (see `/create-tool`).
   - `outputSchema` (JSON descriptor): supported — the model is instructed with a
-    prompt derived from the schema. Note `zodSchemaRebuilder` only validates flat
-    string/number/boolean fields (others become `z.any()`); JSOC is the default.
+    prompt derived from the schema and the result is validated recursively
+    (primitives, `enum`, `array`, nested `object`) with unknown keys rejected
+    (`strict`). JSOC is the default.
 
 ### `system.router`
 Branch selector. Registered `nodes.system.router`.
@@ -58,7 +59,8 @@ Declared per-tool in reasoning config; see `/create-tool` for the full shape.
 - Supports GET/POST/PUT/PATCH/DELETE (each sends its own verb; an unsupported
   method returns CONFIG_ERROR).
 - `${{fromAI(key)}}` URL/field templating needs `config.schema` to declare `key`;
-  values in the URL are URL-encoded; schema supports flat string/number/boolean only.
+  values in the URL are URL-encoded; schema supports primitives, enum, array, and
+  nested object (zodSchemaRebuilder, recursive).
 - `dataKey` optionally plucks a field from the JSON response.
 
 ### `check.default`  (`tools.check`)

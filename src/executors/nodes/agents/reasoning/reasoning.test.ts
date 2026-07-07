@@ -156,6 +156,43 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     if (isOk(result)) expect(result.value.reply).toBe("see laptops");
   });
 
+  it("validates a NESTED/array custom outputSchema end-to-end (T2.4)", async () => {
+    // A schema the old rebuilder degraded to z.any(): array of nested objects.
+    const outputSchema = {
+      type: "object",
+      properties: {
+        reply: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { sku: { type: "string" }, qty: { type: "integer" } },
+            required: ["sku", "qty"],
+          },
+        },
+      },
+      required: ["reply", "items"],
+    };
+
+    // Valid nested payload → accepted.
+    const good = '{"reply":"ok","items":[{"sku":"A","qty":2}]}';
+    const okRes = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(good, [good]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isOk(okRes)).toBe(true);
+
+    // Malformed nested element (qty not an integer) → never validates → err.
+    const bad = '{"reply":"ok","items":[{"sku":"A","qty":"two"}]}';
+    const errRes = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(bad, [bad]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isErr(errRes)).toBe(true);
+  });
+
   it("streams CLEAN reply text over token events, not raw JSOC JSON (T2.2)", async () => {
     // Model streams JSOC in several chunks that split the scaffolding and the
     // reply value across boundaries.

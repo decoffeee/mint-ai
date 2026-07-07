@@ -118,7 +118,11 @@ function resolveOutputSchema(config?: {
 }): { schema: z.ZodType<any>; custom: boolean } {
   if (config?.outputSchema) {
     return {
-      schema: zodSchemaRebuilder(config.outputSchema as any) as z.ZodType<any>,
+      // Structured output is exact — reject unknown keys (mirrors JSOC's
+      // allow-list). Tool args below stay lenient.
+      schema: zodSchemaRebuilder(config.outputSchema as any, {
+        strict: true,
+      }) as z.ZodType<any>,
       custom: true,
     };
   }

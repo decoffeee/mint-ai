@@ -65,11 +65,13 @@ processes / horizontal scaling).
   (`/onboarding` can no longer hang forever — returns 504). All three read the
   terminal `run.output` (`{reply, summary}`; reasoning is the last node).
 
-## 🟠 Silently-wrong behavior (still open)
-
-- **`zodSchemaRebuilder` under-validates.** Only flat string/number/boolean;
-  anything else becomes `z.any()` and extra keys are stripped, not rejected
-  (affects tool arg schemas and custom outputSchema field types).
+- **`zodSchemaRebuilder` validates the full descriptor**, recursively: primitives,
+  `enum`, `array` (with `items`), and nested `object`
+  (`src/shared/helpers/zodSchemaRebuilder`). Non-primitive fields no longer
+  degrade to `z.any()`. Custom `outputSchema` is rebuilt with `{ strict: true }`
+  (unknown keys rejected, matching JSOC's allow-list); tool-arg schemas stay
+  lenient (the model may over-provide). This now matches what
+  `describeOutputSchema` tells the model.
 
 ## 🟡 Naming & wiring traps
 - Edges are **`{ from, to }`**, never `{ source, target }`.
