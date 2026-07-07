@@ -4,6 +4,7 @@ import {
   ToolHandler,
   createExecutorError,
   validationError,
+  providerError,
 } from "@/shared/executor-context";
 import { Result, ok, err, isOk } from "@/shared/result";
 import {
@@ -321,15 +322,35 @@ export const nodeAIReasoning = async (
             }),
       ) ?? [];
 
+    // A model call that surfaces provider/network failures as RETRYABLE
+    // providerError, instead of the catch-all non-retryable INTERNAL_ERROR — so
+    // a transient DeepSeek/OpenAI/Anthropic outage is retried by the worker.
+    const callModel = async <R>(fn: () => Promise<R>): Promise<R> => {
+      try {
+        return await fn();
+      } catch (e) {
+        throw providerError(
+          `LLM call failed: ${e instanceof Error ? e.message : String(e)}`,
+          { nodeId: ctx.nodeId, cause: e },
+        );
+      }
+    };
+    // Wrapper the extractor uses for its repair invoke (same retryable mapping).
+    const wrappedModel = {
+      invoke: (m: any, o?: any) => callModel(() => model.invoke(m, o)),
+    };
+
     // 8. LLM reasoning — stream tokens when no tools, invoke when tools present
     let result: any;
     const hasTools = hydratedTools.length > 0;
 
     if (!hasTools && ctx.emitEvent) {
       let fullContent = "";
-      const stream = await model.stream(messages, {
-        temperature: config?.temperature ?? 0.7,
-      });
+      const stream: any = await callModel(() =>
+        model.stream(messages, {
+          temperature: config?.temperature ?? 0.7,
+        }),
+      );
       for await (const chunk of stream) {
         const token = (chunk as any)?.content ?? "";
         if (token) {
@@ -339,10 +360,12 @@ export const nodeAIReasoning = async (
       }
       result = { content: fullContent };
     } else {
-      result = await model.invoke(messages, {
-        temperature: config?.temperature ?? 0.7,
-        tools: hydratedTools,
-      });
+      result = await callModel(() =>
+        model.invoke(messages, {
+          temperature: config?.temperature ?? 0.7,
+          tools: hydratedTools,
+        }),
+      );
     }
 
     let maxToolLoops = config?.tools?.length
@@ -382,10 +405,12 @@ export const nodeAIReasoning = async (
           }),
         );
       }
-      result = await model.invoke(messages, {
-        temperature: config?.temperature ?? 0.7,
-        tools: hydratedTools,
-      });
+      result = await callModel(() =>
+        model.invoke(messages, {
+          temperature: config?.temperature ?? 0.7,
+          tools: hydratedTools,
+        }),
+      );
     }
 
     // 9. Extract & validate structured output against the schema resolved above
@@ -394,7 +419,7 @@ export const nodeAIReasoning = async (
     //    with the validation error in-prompt; then fail non-retryably.
     const initialContent = ((result as any)?.content ?? lcToText(result)) as string;
     const extracted = await extractStructured<any>({
-      model,
+      model: wrappedModel,
       messages,
       schema: outSchema,
       initialContent,
@@ -484,22 +509,22 @@ export const nodeAIReasoning = async (
 
     return ok(validateResult.data);
   } catch (error) {
-    const executorError = createExecutorError(
-      "INTERNAL_ERROR",
-      error instanceof Error ? error.message : "Unknown error",
-      {
-        nodeId: ctx.nodeId,
-        cause: error,
-        retryable: false,
-      },
-    );
+    // Preserve an already-structured ExecutorError (e.g. providerError thrown by
+    // callModel is retryable) — only wrap genuinely unexpected throws as
+    // non-retryable INTERNAL_ERROR.
+    const isExecutorError =
+      error && typeof error === "object" && "code" in error && "retryable" in error;
+    const executorError = isExecutorError
+      ? (error as ReturnType<typeof createExecutorError>)
+      : createExecutorError(
+          "INTERNAL_ERROR",
+          error instanceof Error ? error.message : "Unknown error",
+          { nodeId: ctx.nodeId, cause: error, retryable: false },
+        );
 
     ctx.logger.error(
-      {
-        error: executorError,
-        nodeId: ctx.nodeId,
-      },
-      "Unexpected error in nodeAIReasoning",
+      { error: executorError, nodeId: ctx.nodeId },
+      "Error in nodeAIReasoning",
     );
 
     return err(executorError);

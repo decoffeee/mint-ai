@@ -185,4 +185,28 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     expect(systemText).toContain("category");
     expect(systemText).not.toContain("jsoc-1"); // JSOC prompt is NOT injected
   });
+
+  it("returns a RETRYABLE providerError when the model call fails (T1.5)", async () => {
+    const model = {
+      stream: async () => {
+        throw new Error("503 upstream overloaded");
+      },
+      invoke: async () => {
+        throw new Error("503 upstream overloaded");
+      },
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+    });
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, {
+      chatModel: "mock",
+    });
+    expect(isErr(res)).toBe(true);
+    if (isErr(res)) {
+      expect(res.error.code).toBe("LLM_ERROR");
+      expect(res.error.retryable).toBe(true); // transient → worker will retry
+    }
+  });
 });
