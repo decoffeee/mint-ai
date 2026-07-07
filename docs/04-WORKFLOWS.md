@@ -143,7 +143,16 @@ Invoke LLM with optional tool-calling.
           method: "POST"
         }
       }
-    ]
+    ],
+    // Optional structured-output schema (JSON-schema descriptor). When omitted,
+    // the default JSOC schema applies ({ v:"jsoc-1", reply, summary{phase,intent} }).
+    // The runtime validates the model's output against this schema and repairs
+    // once before failing non-retryably.
+    outputSchema: {
+      type: "object",
+      properties: { reply: { type: "string" }, category: { type: "string" } },
+      required: ["reply"]
+    }
     // Session memory is process-wide (env MINT_MEMORY_MAX_MESSAGES /
     // MINT_MEMORY_TTL_SECONDS), not a per-node config.
   }
@@ -166,6 +175,12 @@ Invoke LLM with optional tool-calling.
   summary: Record<string, any>; // Updated session summary
 }
 ```
+
+> **Structured output (Phase 4).** Every reasoning node validates the model's
+> reply against an output schema; **JSOC is the default** (the four shipped
+> workflows use it). Declare `config.outputSchema` to enforce a different shape.
+> Invalid output triggers one repair pass, then a non-retryable failure — the
+> router can then branch on the validated fields (see `system.router`).
 
 ### Tool Nodes
 

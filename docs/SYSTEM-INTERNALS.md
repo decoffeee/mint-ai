@@ -247,17 +247,21 @@ This is the heart of the system. Flow:
 8. **Inference**:
    - **No tools** → `model.stream(...)`, emitting each token via `ctx.emitEvent("token", …)`.
    - **Tools present** → `model.invoke(...)` then a **tool-calling loop**
-     (max `ctx.config.maxToolLoops ?? 3`) reading `result.additional_kwargs.tool_calls`
-     (OpenAI-style tool-call shape).
-9. **Parse** the reply via **JSOC** (`parseJsoc`) — a custom `jsoc-1` contract of
-   `{ v, reply, summary }`. On parse failure it falls back to wrapping raw text.
-10. **Persist** assistant message + merged summary (`mergeSummaries`, last-write-wins).
+     (max `ctx.config.maxToolLoops ?? 3`) reading the normalized `result.tool_calls`
+     (`{ name, args, id }`), invoking handlers via `ctx.tools`.
+9. **Structured output** (Phase 4): validate the reply against the node's output
+   schema via `extractStructured` ([helpers/structuredOutput](../src/shared/helpers/structuredOutput/index.ts)).
+   Default schema = **JSOC** (`jsoc-1`: `{ v, reply, summary }`, summary must
+   include `phase` + `intent`); override with `config.outputSchema` (a JSON-schema
+   descriptor). On invalid output it **repairs once** (re-invoke without tools,
+   validation error in-prompt), then fails with a non-retryable `validationError`
+   (no more silent text fallback).
+10. **Persist** assistant message + merge the summary via `ctx.memory`.
 11. **Validate output** with Zod, return `ok({ reply, summary })`.
 
-**JSOC** = the project's bespoke "JSON-or-close" LLM output contract
-([helpers/parseJSOC](../src/shared/helpers/parseJSOC/index.ts)). Understand this before
-touching reasoning — it's the glue between free-form LLM text and structured
-`reply + summary` state.
+**Output schema.** JSOC is just the default of a general mechanism — any node
+can declare a zod `outputSchema` and the runtime validates/repairs against it.
+The `parseJsoc.prompt` is still used to instruct the model toward the JSOC shape.
 
 ---
 
