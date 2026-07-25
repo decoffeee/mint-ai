@@ -28,13 +28,10 @@ first with file:line and a concrete trigger.
 - Uses `system.nodeNoop` (correct) not `system.noop` (unresolvable)?
 
 ## Known-bug hotspots — confirm the change doesn't rely on broken behavior
-- Custom `outputSchema` on reasoning is not communicated to the model (JSOC
-  prompt always appended) → validation fails.
-- Token metrics are unwired (`tokens_used` always 0); `config.temperature` is a
-  no-op; PUT/PATCH/DELETE apicall tools run as POST; `${{fromAI}}` needs
-  `config.schema` and isn't URL-encoded.
-- Sync endpoints (/chat,/deepseek,/onboarding) can miss `run.completed`
-  (subscribe not awaited, no replay); `/onboarding` has no timeout.
+- Sync endpoints go through `awaitRunOutcome` (awaited subscribe + durable
+  catch-up + timeout) — don't reintroduce a plain `eventBus.subscribe`-then-wait
+  for a terminal event; a fast run's event can be missed.
+- `${{fromAI}}` still needs `config.schema` to declare the field.
 
 ## Verification, not just reading
 - Run `npm run typecheck` and `npm test`.

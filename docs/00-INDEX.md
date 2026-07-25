@@ -1,6 +1,6 @@
 # mint-ai Documentation Index
 
-**Last Updated:** 2026-06-04  
+**Last Updated:** 2026-07-25
 **Project:** mint-ai (sAgent v2) – AI-first Workflow Orchestration Platform
 
 ---
@@ -41,6 +41,7 @@
 | **[08-OBSERVABILITY.md](./08-OBSERVABILITY.md)** | Logging, metrics, debugging      | DevOps, architects |
 | **[09-DEPLOYMENT.md](./09-DEPLOYMENT.md)**       | Production deployment & scaling  | DevOps             |
 | **[10-REFERENCE.md](./10-REFERENCE.md)**         | API endpoints, types, registries | Quick lookup       |
+| **[11-IDEATION.md](./11-IDEATION.md)**           | Product vision, future use cases, and Mint Factory direction | Product, architecture |
 
 ### Guides by Role
 
@@ -121,7 +122,7 @@
 
 | Category  | Files | Purpose                            |
 | --------- | ----- | ---------------------------------- |
-| Core Docs | 10    | Main documentation (this is it!)   |
+| Core Docs | 11    | Main documentation (this is it!)   |
 | Legacy    | 44    | Old/archived docs (not maintained) |
 | **Total** | 54    | -                                  |
 
@@ -182,6 +183,7 @@ BullMQ (Redis-backed) – Reliable job persistence, automatic retry with exponen
 | 08-OBSERVABILITY.md   | ✅ Ready | 2026-06-04   |
 | 09-DEPLOYMENT.md      | ✅ Ready | 2026-06-04   |
 | 10-REFERENCE.md       | ✅ Ready | 2026-06-04   |
+| 11-IDEATION.md        | ✅ Ideation | 2026-07-25 |
 
 ---
 
@@ -199,7 +201,8 @@ docs/
 ├── 07-TESTING.md
 ├── 08-OBSERVABILITY.md
 ├── 09-DEPLOYMENT.md
-└── 10-REFERENCE.md
+├── 10-REFERENCE.md
+└── 11-IDEATION.md
 ```
 
 Old/legacy docs have been archived and are not maintained. Use the 10 core docs above.

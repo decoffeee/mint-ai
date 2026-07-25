@@ -70,17 +70,6 @@ export function parseJsoc(raw: string): JSOC1 {
   return { v: "jsoc-1", reply, summary: sRec };
 }
 
-/** Tolerant version that doesn't throw */
-export function tryParseJsoc(
-  raw: string,
-): { ok: true; data: JSOC1 } | { ok: false; error: string } {
-  try {
-    return { ok: true, data: parseJsoc(raw) };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-}
-
 /** Prompt you can drop in to get this shape reliably */
 parseJsoc.prompt = `
 You are a JSON generator. Your ONLY task is to return exactly one valid JSON object per request.

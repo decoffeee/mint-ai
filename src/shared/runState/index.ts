@@ -51,6 +51,21 @@ export async function markVisited(
   return (await redis().sadd(visitedKey(runId), nodeId)) === 1;
 }
 
+/**
+ * Overwrite the visited set to exactly `nodeIds`. Only safe when nothing is in
+ * flight for the run (used by the reconciler to rebuild a lost/inconsistent
+ * `visited` set from durable node state before re-driving the frontier).
+ */
+export async function setVisited(
+  runId: string,
+  nodeIds: string[],
+): Promise<void> {
+  const r = redis();
+  const key = visitedKey(runId);
+  await r.del(key);
+  if (nodeIds.length > 0) await r.sadd(key, ...nodeIds);
+}
+
 /** Best-effort TTL on the per-run counters (called when a run reaches a terminal state). */
 export async function expireCounters(runId: string): Promise<void> {
   const r = redis();

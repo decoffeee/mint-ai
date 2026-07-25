@@ -9,6 +9,7 @@
 
 export type ExecutorErrorCode =
   | "INVALID_INPUT" // Input validation failed
+  | "INVALID_OUTPUT" // Executor produced output that failed its own schema
   | "MISSING_CONTEXT" // Required context missing (sessionId, etc.)
   | "DEPENDENCY_ERROR" // Dependency not available (Redis, LLM, API)
   | "CONFIG_ERROR" // Invalid executor configuration
@@ -182,6 +183,7 @@ export function isRetryableError(code: ExecutorErrorCode): boolean {
 export function getDefaultRetryDelay(code: ExecutorErrorCode): number {
   const delays: Record<ExecutorErrorCode, number> = {
     INVALID_INPUT: 0, // No retry
+    INVALID_OUTPUT: 0, // No retry — reprompting is the executor's own concern
     MISSING_CONTEXT: 0,
     DEPENDENCY_ERROR: 1000, // 1s, exponential backoff applied by queue
     CONFIG_ERROR: 0,

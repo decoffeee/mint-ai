@@ -19,6 +19,7 @@ import {
 } from "./reasoning.type";
 
 import { parseJsoc } from "@/shared/helpers/parseJSOC";
+import { JsocReplyStreamer } from "@/shared/helpers/parseJSOC/replyStream";
 import { lcToText } from "@/shared/helpers/lcToText";
 import { DynamicStructuredTool, DynamicTool } from "@langchain/core/tools";
 import {
@@ -114,10 +115,16 @@ const jsocSchema = z.object({
 /** Resolve the output schema for this node: custom descriptor, else JSOC. */
 function resolveOutputSchema(config?: {
   outputSchema?: Record<string, unknown>;
+  outputStrict?: boolean;
 }): { schema: z.ZodType<any>; custom: boolean } {
   if (config?.outputSchema) {
     return {
-      schema: zodSchemaRebuilder(config.outputSchema as any) as z.ZodType<any>,
+      // Lenient by default (unknown keys stripped). Opt in with
+      // `outputStrict: true` to reject unknown keys (mirrors JSOC's allow-list)
+      // — a behavior change a flaky model could trip, so it's the caller's call.
+      schema: zodSchemaRebuilder(config.outputSchema as any, {
+        strict: config?.outputStrict === true,
+      }) as z.ZodType<any>,
       custom: true,
     };
   }
@@ -147,6 +154,8 @@ export const nodeAIReasoning = async (
     temperature?: number;
     dependencies?: string[];
     outputSchema?: Record<string, unknown>;
+    /** Reject unknown keys in `outputSchema` output (default: lenient/strip). */
+    outputStrict?: boolean;
     tools?: {
       name: string;
       type: string;
@@ -371,6 +380,12 @@ export const nodeAIReasoning = async (
     if (!hasTools && ctx.emitEvent) {
       let fullContent = "";
       let streamUsage: any;
+      // The model streams raw structured JSON (JSOC by default). For JSOC we
+      // stream only the decoded `reply` text so the client sees clean prose, not
+      // `{"v":"jsoc-1","reply":"…`. For a custom outputSchema there is no single
+      // reply field to reveal, so we suppress per-token events (the caller reads
+      // the validated object from the returned result).
+      const replyStreamer = custom ? null : new JsocReplyStreamer();
       const stream: any = await callModel(() =>
         model.stream(messages, {
           temperature: config?.temperature ?? 0.7,
@@ -380,7 +395,10 @@ export const nodeAIReasoning = async (
         const token = (chunk as any)?.content ?? "";
         if (token) {
           fullContent += token;
-          ctx.emitEvent("token", { content: token });
+          if (replyStreamer) {
+            const clean = replyStreamer.push(token);
+            if (clean) ctx.emitEvent("token", { content: clean });
+          }
         }
         if ((chunk as any)?.usage_metadata) streamUsage = (chunk as any).usage_metadata;
       }

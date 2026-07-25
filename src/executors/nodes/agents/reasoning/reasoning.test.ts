@@ -156,6 +156,124 @@ describe("agents.reasoning structured output (Phase 4)", () => {
     if (isOk(result)) expect(result.value.reply).toBe("see laptops");
   });
 
+  it("validates a NESTED/array custom outputSchema end-to-end (T2.4)", async () => {
+    // A schema the old rebuilder degraded to z.any(): array of nested objects.
+    const outputSchema = {
+      type: "object",
+      properties: {
+        reply: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { sku: { type: "string" }, qty: { type: "integer" } },
+            required: ["sku", "qty"],
+          },
+        },
+      },
+      required: ["reply", "items"],
+    };
+
+    // Valid nested payload → accepted.
+    const good = '{"reply":"ok","items":[{"sku":"A","qty":2}]}';
+    const okRes = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(good, [good]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isOk(okRes)).toBe(true);
+
+    // Malformed nested element (qty not an integer) → never validates → err.
+    const bad = '{"reply":"ok","items":[{"sku":"A","qty":"two"}]}';
+    const errRes = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(bad, [bad]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isErr(errRes)).toBe(true);
+  });
+
+  it("outputStrict: unknown keys stripped by default, rejected when opted in (T2.4)", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: { reply: { type: "string" } },
+      required: ["reply"],
+    };
+    const content = '{"reply":"ok","extra":"nope"}'; // an undeclared key
+
+    // Default (lenient): the extra key is stripped, validation passes.
+    const lenient = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(content, [content]).ctx,
+      { chatModel: "mock", outputSchema },
+    );
+    expect(isOk(lenient)).toBe(true);
+    if (isOk(lenient)) expect(lenient.value.reply).toBe("ok");
+
+    // Opt-in strict: the extra key is rejected → never validates → err.
+    const strict = await nodeAIReasoning(
+      { sessionId: "s1", message: "hi" },
+      ctxWithModel(content, [content]).ctx,
+      { chatModel: "mock", outputSchema, outputStrict: true },
+    );
+    expect(isErr(strict)).toBe(true);
+  });
+
+  it("streams CLEAN reply text over token events, not raw JSOC JSON (T2.2)", async () => {
+    // Model streams JSOC in several chunks that split the scaffolding and the
+    // reply value across boundaries.
+    const chunks = ['{"v":"jsoc-1","re', 'ply":"Hello ', 'there', '!","summary":{"phase":"p","intent":"i"}}'];
+    const events: Array<{ type: string; data: any }> = [];
+    const model = {
+      stream: async function* () {
+        for (const c of chunks) yield { content: c };
+      },
+      invoke: async () => ({ content: chunks.join("") }),
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+      emitEvent: async (type, data) => {
+        events.push({ type, data });
+      },
+    });
+
+    const res = await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, { chatModel: "mock" });
+    expect(isOk(res)).toBe(true);
+    if (isOk(res)) expect(res.value.reply).toBe("Hello there!");
+
+    const streamed = events.filter((e) => e.type === "token").map((e) => e.data.content).join("");
+    expect(streamed).toBe("Hello there!"); // clean prose
+    expect(streamed).not.toContain('{"v"'); // no JSON scaffolding leaked
+    expect(streamed).not.toContain("summary");
+  });
+
+  it("suppresses token events for a custom outputSchema (no single reply field)", async () => {
+    const content = '{"reply":"ok","category":"laptops"}';
+    const events: Array<{ type: string; data: any }> = [];
+    const model = {
+      stream: async function* () {
+        yield { content };
+      },
+      invoke: async () => ({ content }),
+    };
+    const ctx = createMockExecutorContext({
+      sessionId: "s1",
+      config: { nodeEnv: "development", maxToolLoops: 3 },
+      models: { getModel: () => model as any, listModels: () => [] },
+      emitEvent: async (type, data) => {
+        events.push({ type, data });
+      },
+    });
+    await nodeAIReasoning({ sessionId: "s1", message: "hi" }, ctx, {
+      chatModel: "mock",
+      outputSchema: { type: "object", properties: { reply: { type: "string" } }, required: ["reply"] },
+    });
+    // No raw-JSON token events emitted for the structured (custom) path.
+    expect(events.filter((e) => e.type === "token")).toHaveLength(0);
+  });
+
   it("instructs the model with the CUSTOM schema prompt, not JSOC (T1.1)", async () => {
     const captured: string[] = [];
     const content = '{"reply":"ok","category":"laptops"}';
